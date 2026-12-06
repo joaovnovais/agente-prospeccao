@@ -5,11 +5,14 @@
 const corpo = (b) => { if (typeof b !== 'string') return b || {}; try { return JSON.parse(b); } catch (e) { return {}; } };
 function resultadoVerifalia(email, post, espera) {
   const input = email ? String(email).toLowerCase() : null;
-  if (!post || post.error || !post.statusCode) return { input, error: 'verifalia: sem resposta' };
-  if (post.statusCode === 402) return { input, error: 'verifalia 402', sem_creditos: true };
+  if (!post || post.error || !post.statusCode) return { input, error: 'verifalia: sem resposta', http: null };
+  if (post.statusCode === 402) return { input, error: 'verifalia 402', sem_creditos: true, http: 402 };
+  // 05/12: autenticação recusada abre o disjuntor na hora (não adianta tentar o próximo lead).
+  if (post.statusCode === 401 || post.statusCode === 403) return { input, error: `verifalia ${post.statusCode}`, auth: true, http: post.statusCode };
   const r = post.statusCode === 202 ? espera : post;
   if (!r || r.error || r.statusCode !== 200) {
-    return { input, error: `verifalia ${(r && r.statusCode) || 'sem resposta'}${post.statusCode === 202 ? ' (após 202)' : ''}` };
+    return { input, error: `verifalia ${(r && r.statusCode) || 'sem resposta'}${post.statusCode === 202 ? ' (após 202)' : ''}`, http: (r && r.statusCode) || null,
+             auth: !!r && (r.statusCode === 401 || r.statusCode === 403) };
   }
   const e = ((corpo(r.body).entries || {}).data || [])[0];
   if (!e || !e.classification) return { input, error: 'verifalia: sem resultado' };

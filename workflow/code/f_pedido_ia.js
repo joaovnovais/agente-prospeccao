@@ -5,6 +5,46 @@ if (j.messages) return [{ json: { tentativa: j.tentativa, messages: j.messages }
 const lead = it.lead;
 const pessoa = CONFIG.remetente.nomePessoa;
 const F = CONFIG.followup;
+// 05/12 (oferta v3): toque 1 na v3 → toque 2 "dar antes de pedir" (entrega o 1º ponto com o dado real) e toque 3 despedida.
+// Toque 1 na oferta antiga (v2 ou sem versão) termina a cadência antiga (texto abaixo), decisão do João.
+const diag = it.inicial && it.inicial.versao_copy === 'v3' ? it.inicial.diagnostico : null;
+if (diag && (diag.pontos || []).length) {
+  const nomeV = nomeCurtoAssunto(lead);
+  const p1 = diag.pontos[0];
+  const resto = diag.n - 1;
+  const restoTxt = resto === 1 ? 'o outro ponto' : `os outros ${resto} pontos`;
+  const tarefa = it.toque === 2
+    ? `Toque 2 — "dar antes de pedir". O primeiro e-mail ofereceu ${diag.n} pontos de um diagnóstico do perfil no Google e não teve resposta.
+Entregue AGORA o 1º ponto, em 1 ou 2 frases concretas, usando exatamente estes dados reais (pode reescrever, mas mantenha os números):
+"${p1.frase}".
+Explique em poucas palavras por que isso faz o cliente escolher o concorrente.
+Depois diga que ${restoTxt} ${resto === 1 ? 'é tão simples' : 'são tão simples'} de resolver quanto esse e termine com UMA pergunta curta oferecendo mandar ${restoTxt} (escreva exatamente "${restoTxt}", com essa concordância).
+Comece retomando a conversa de forma leve (ex.: "Olá de novo!"), sem repetir o primeiro e-mail.`
+    : `Toque 3 — despedida. Diga que vai parar de escrever por aqui para não incomodar e que, se em algum momento quiser ${restoTxt} sobre ${nomeV}, é só responder este e-mail (escreva exatamente "${restoTxt}", com essa concordância). Deseje sucesso. Não peça nada novo e não faça pergunta.`;
+  const systemV3 = `Você escreve, em nome de ${pessoa} (dono da Novax), uma resposta curta na MESMA conversa de e-mail com uma pequena empresa que ainda não respondeu.
+Responda SOMENTE com um objeto JSON válido — sem markdown, sem texto antes ou depois — exatamente neste formato:
+{"corpo": "..."}
+
+${tarefa}
+
+Regras para "corpo" (português do Brasil, voz do dono, 1ª pessoa, direto):
+- ${it.toque === 3 ? '15' : F.palavrasMin} a ${F.palavrasMax} palavras, um parágrafo.
+- Não se apresente de novo e não repita frases do e-mail anterior.
+- Cite a empresa como "${nomeV}" se precisar citar.${diag.versao === 'B' ? `
+- É uma LOJA: NÃO fale de serviços, agendamento, consultas, reservas nem atendimento.` : ''}
+- PROIBIDO: oferecer site ou falar de site; automação, IA ou robô; preço, valor ou plano; reunião, conversa, ligação ou call; casos de sucesso, clientes ou resultados da Novax; urgência ("só hoje", "últimas vagas", "promoção"); elogios ("ótimo", "excelente", "reputação"); "sim ou não".
+- Nunca diga ou sugira que os concorrentes citados são todos os da cidade.
+- Use SOMENTE os números fornecidos. Acentuação correta. Sem links, emojis, colchetes ou chaves.
+- Sem saudação final, assinatura ou rodapé (são adicionados automaticamente).`;
+  const ant = it.anteriores.map((a) => String(a).split('\n\n' + CONFIG.remetente.assinatura)[0]).join('\n---\n').slice(0, 2500);
+  const userV3 = `Empresa: ${lead.nome} (cite como "${nomeV}")
+Cidade: ${lead.cidade}/${lead.estado}
+Pontos do diagnóstico: ${diag.n}
+
+E-mail(s) anterior(es) desta conversa (não repita frases):
+"""${ant}"""`;
+  return [{ json: { tentativa: 1, messages: [{ role: 'system', content: systemV3 }, { role: 'user', content: userV3 }] } }];
+}
 const plural = nomeSugerePlural(lead.nome);
 const nomeTxt = nomeCurtoAssunto(lead);
 const citaNota = lead.rating != null && lead.total_avaliacoes != null && lead.total_avaliacoes >= CONFIG.minAvaliacoesParaCitarNota;

@@ -85,14 +85,22 @@ console.log('Watchdog: Reacher no resumo e alertas');
     'W: contatos hoje': [{ json: {} }], 'W: uso API hoje': [{ json: { servico: 'reacher', chamadas: uso } }], 'W: respostas hoje': [{ json: {} }],
     'W: fila sem verificação': [{ json: {} }], 'W: contatos pendentes': [{ json: {} }], 'W: Reacher hoje': reservas.map((json) => ({ json })) } })[0].json;
   const normal = cen(23, [{ origem: 'robson:variacoes', qtd: 14, ok: true }, { origem: 'robson:candidatos', qtd: 9, ok: true }]);
-  ok(normal.texto.includes('Reacher: 23 de 25 consultas (robson:variacoes 14, robson:candidatos 9)') && !normal.alertas.some((a) => /Reacher/.test(a)),
-     'dia normal: linha com uso por origem, sem alerta do Reacher');
-  const trav = cen(5, [{ origem: 'robson:variacoes', qtd: 5, ok: true }, { origem: 'robson:disjuntor', qtd: 0, ok: false }]);
-  ok(trav.alertas.some((a) => /Reacher travou/.test(a)) && trav.assunto.startsWith('[ALERTA Robson]') && trav.texto.includes('disjuntor abriu'),
-     'disjuntor (cenário de 09/10) → [ALERTA Robson] com "Reacher travou"');
+  // 05/12 (item 1.7 da oferta v3): o Reacher não é mais usado; a linha e os alertas falam da Verifalia e da causa real.
+  ok(normal.texto.includes('Verifalia: 23 de 25 consultas (robson:variacoes 14, robson:candidatos 9)') && !normal.alertas.some((a) => /Verifalia|Reacher/.test(a)),
+     'dia normal: linha com uso por origem, sem alerta');
+  const trav = cen(5, [{ origem: 'robson:variacoes', qtd: 5, ok: true }, { origem: 'robson:disjuntor:erros', qtd: 0, ok: false }]);
+  ok(trav.alertas.some((a) => /erro de API em 3 leads seguidos \(disjuntor\)/.test(a)) && !trav.alertas.some((a) => /Reacher|Gmail/.test(a))
+     && trav.assunto.startsWith('[ALERTA Robson]') && trav.texto.includes('disjuntor abriu'),
+     'disjuntor por erro da API → [ALERTA Robson] com a causa (sem "Reacher travou"/"Gmail segurando o IP")');
+  const auth = cen(1, [{ origem: 'robson:disjuntor:autenticacao', qtd: 0, ok: false }]);
+  ok(auth.alertas.some((a) => /recusou a autenticação/.test(a)), 'disjuntor por autenticação → alerta diz isso');
+  const antigo = cen(1, [{ origem: 'robson:disjuntor', qtd: 0, ok: false }]);
+  ok(antigo.alertas.some((a) => /disjuntor da verificação abriu/.test(a)), 'registro antigo sem motivo → alerta genérico');
+  // Caso de 04/12: 25/25 consultas, reserva seguinte recusada → cota esgotada (não é falha).
   const esg = cen(25, [{ origem: 'robson:variacoes', qtd: 25, ok: true }, { origem: 'robson:candidatos', qtd: 3, ok: false }]);
-  ok(esg.alertas.some((a) => /orçamento do Reacher esgotado \(25 de 25\)/.test(a)), 'reserva negada → alerta de orçamento esgotado');
-  ok(cen(0, []).texto.includes('Reacher: 0 de 25 consultas'), 'sem reservas (ou view/tabela ausente) → 0, sem quebrar');
+  ok(esg.alertas.some((a) => /^Cota diária da Verifalia esgotada \(25 de 25 consultas\): 1 lead\(s\) verificado\(s\), 0 confirmado\(s\)$/.test(a))
+     && !esg.alertas.some((a) => /Reacher|disjuntor/.test(a)), 'reserva negada → "Cota diária da Verifalia esgotada: X leads verificados, Y confirmados"');
+  ok(cen(0, []).texto.includes('Verifalia: 0 de 25 consultas'), 'sem reservas (ou view/tabela ausente) → 0, sem quebrar');
 }
 
 console.log(`\nfalhas: ${falhas}`); process.exit(falhas ? 1 : 0);

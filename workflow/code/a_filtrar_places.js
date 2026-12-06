@@ -47,6 +47,9 @@ itens.forEach((it, i) => {
       total_avaliacoes: p.userRatingCount ?? null,
       tipo_google: p.primaryTypeDisplayName?.text || p.primaryType || null,
       tipos_google: Array.isArray(p.types) ? p.types.slice(0, 10) : null,
+      // 05/12 (oferta v3): pontos do diagnóstico "sem horário" e "poucas fotos" (a Text Search devolve até 10 fotos).
+      tem_horario: !!(p.regularOpeningHours && (p.regularOpeningHours.periods || p.regularOpeningHours.weekdayDescriptions || []).length),
+      total_fotos: Array.isArray(p.photos) ? p.photos.length : 0,
       semana_ciclo: ctx.semana_ciclo,
       status: 'novo',
     });

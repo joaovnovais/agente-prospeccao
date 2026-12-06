@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const R = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 const CONFIG = JSON.parse(readFileSync(`${R}/config.json`, 'utf8'));
+CONFIG.ofertaV3 = { ...CONFIG.ofertaV3, ativa: false }; // 05/12: este arquivo testa o prompt da v2
 const LIB = readFileSync(`${R}/code/_lib.js`, 'utf8');
 const lib = new Function('CONFIG', LIB + '; return { variantesEmail, assuntoPadrao, ASSUNTO_SITE_EXISTE_RE, checarFatos };')(CONFIG);
 const rodar = (file, { input = [], nodes = {}, staticData = {}, config = CONFIG } = {}) =>
@@ -140,7 +141,9 @@ console.log('Estrutura do workflow');
   // 09/10: "W: Reacher hoje" entra entre "contatos pendentes" e a consulta semanal.
   ok(wd.connections['W: contatos pendentes'].main[0][0].node === 'W: Reacher hoje'
      && wd.connections['W: Reacher hoje'].main[0][0].node === 'W: confirmação por nicho'
-     && wd.connections['W: confirmação por nicho'].main[0][0].node === 'Montar resumo', 'consultas do Reacher e semanal antes de "Montar resumo"');
+     && wd.connections['W: confirmação por nicho'].main[0][0].node === 'W: envios por versão'
+     && wd.connections['W: envios por versão'].main[0][0].node === 'W: respostas por versão'
+     && wd.connections['W: respostas por versão'].main[0][0].node === 'Montar resumo', 'consultas do Reacher, semanal e por versão (05/12) antes de "Montar resumo"');
   const sql = readFileSync(`${R}/../supabase/006_confirmacao_nicho.sql`, 'utf8');
   ok(/create or replace view/i.test(sql) && !/\b(drop|alter|delete|update|insert)\b/i.test(sql) && /revoke all .* from anon, authenticated/i.test(sql),
      'migration 006 é só uma view (aditiva), sem acesso para anon/authenticated');

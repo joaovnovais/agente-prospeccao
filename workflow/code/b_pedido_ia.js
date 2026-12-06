@@ -2,19 +2,27 @@
 // Modo "fallback": nenhuma variação do nome passou → IA sugere e-mails alternativos + texto.
 // Recebe tanto a 1ª tentativa (de "Cabe no limite?") quanto retries (de "Preparar retry - e-mail").
 const j = $input.first().json;
+// 05/12: na 1ª tentativa a entrada é a linha de "Buscar concorrência (lead)"; o lead vem de "Checar limite (lead)".
+const lead = j.lead || $('Checar limite (lead)').first().json.lead;
 // 13/10 (c): teto diário de chamadas do fallback (CONFIG.maxChamadasFallbackDia), contando 1ª tentativa e novas tentativas.
 // O modo "texto" (e-mail já confirmado) não conta nem é barrado. Contador no static data do workflow, por dia em BRT
 // (persiste entre execuções de produção do mesmo dia). Estourou → "Teto do fallback?" encerra o loop (como a cota da IA).
-if (j.lead.fila?.modo !== 'texto') {
+if (lead.fila?.modo !== 'texto') {
   const sd = $getWorkflowStaticData('global');
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: CONFIG.agenda.fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   if (!sd.fallbackDia || sd.fallbackDia.dia !== dia) sd.fallbackDia = { dia, chamadas: 0 };
-  if (sd.fallbackDia.chamadas >= CONFIG.maxChamadasFallbackDia) return [{ json: { lead: j.lead, teto_fallback: true, chamadas_fallback: sd.fallbackDia.chamadas } }];
+  if (sd.fallbackDia.chamadas >= CONFIG.maxChamadasFallbackDia) return [{ json: { lead, teto_fallback: true, chamadas_fallback: sd.fallbackDia.chamadas } }];
   sd.fallbackDia.chamadas++;
 }
 if (j.messages) return [{ json: { lead: j.lead, tentativa: j.tentativa, messages: j.messages } }];
 
-const lead = j.lead;
+// 05/12 (oferta v3): pontos do diagnóstico a partir do lead e da concorrência na base (mesmo nicho e cidade).
+// Com 2 ou mais pontos, o toque 1 sai na v3; com menos, na copy v2 (decisão do João, 05/12). O diagnóstico vai junto
+// com o lead até "Resultado envio", que grava versão e pontos em prospeccao_envios.
+let rowConc = null;
+try { rowConc = $('Buscar concorrência (lead)').first().json; } catch (e) { rowConc = null; }
+if (!rowConc || rowConc.n == null) rowConc = null;
+lead.diag = diagnosticoV3(lead, rowConc);
 const fallback = lead.fila?.modo !== 'texto';
 const tentadas = variantesEmail(lead.nome, lead.cidade).filter(emailPossivel);
 const formato = fallback ? '{"candidatos_email": ["..."], "assunto": "...", "corpo": "..."}' : '{"assunto": "...", "corpo": "..."}';
@@ -29,6 +37,60 @@ Regras para "candidatos_email" (2 a 5 itens):
 // Copy v2 (12/10): e-mail de uma pessoa para outra. O formato do assunto é sorteado pelo código (formatoAssunto) e o
 // prompt já recebe o texto pronto quando o nome cabe (até 4 palavras); o validador (checarAssuntoV2/checarCorpoV2) repete as regras.
 const pessoa = CONFIG.remetente.nomePessoa;
+if (lead.diag.elegivel) {
+  const d = lead.diag;
+  const assuntoV = assuntoV3(lead, d);
+  const nomeV = nomeCurtoAssunto(lead);
+  const notaTxt = citaNotaV3(lead) ? `nota ${fmtNota(lead.rating)} com ${lead.total_avaliacoes} avaliações` : null;
+  // 06/12 (revisão da sombra): dor A sem agendamento (gráfica e vidraçaria receberam "levando também o agendamento").
+  // 06/12 (ajustes finais): "concorrente" só na frase fixa, então a dor e as aberturas não usam a palavra.
+  const dor = { A: 'quem procura o serviço no Google compara os perfis e liga para outro antes de chegar até vocês',
+    B: 'quem procura produtos no Google compara as opções antes de chamar no WhatsApp',
+    C: 'quem decide onde comer olha o Google primeiro (cardápio, horário, pedido pelo WhatsApp)' }[d.versao];
+  const exemploV3 = {
+    A: `{"assunto": "...", "corpo": "Olá! Quem procura oficina mecânica em Cidade Exemplo compara os perfis no Google antes de ligar. Vocês têm nota 4,6 com 31 avaliações, e isso já pesa a favor. Encontrei 3 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
+    B: `{"assunto": "...", "corpo": "Olá! Comparei o perfil da Exemplo Materiais no Google com outros 7 negócios de material de construção em Cidade Exemplo. Encontrei 2 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
+    C: `{"assunto": "...", "corpo": "Olá! Quem decide onde comer em Cidade Exemplo olha o cardápio e o horário no Google primeiro. A Exemplo Lanches tem nota 4,5 com 40 avaliações. Encontrei 3 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}` }[d.versao];
+  const aberturas = ['pela busca que o cliente faz no Google', 'pelo que o cliente compara antes de escolher', 'pelo momento em que o cliente decide onde ir'];
+  let h = 0; for (const ch of String(lead.id || nomeV)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const systemV3 = `Você escreve, em nome de ${pessoa} (dono da Novax), o PRIMEIRO e-mail para uma pequena empresa. Você age como um vendedor consultivo:
+abre com uma dor específica e real, conta que encontrou alguns pontos no perfil da empresa no Google e pede um "sim" pequeno (se pode mandar os pontos). Você NÃO vende nada neste e-mail.
+Responda SOMENTE com um objeto JSON válido — sem markdown, sem texto antes ou depois — exatamente neste formato:
+${formato}
+${regrasEmail}
+"assunto": copie EXATAMENTE este texto, letra por letra: "${assuntoV}".
+
+"corpo" (português do Brasil, voz do dono, 1ª pessoa, direto, sem jargão). 06/12: estrutura FIXA, um parágrafo, frases curtas
+(no máximo 18 palavras cada), uma ideia por frase, no máximo ${(V3.palavrasMax || 70) - 10} palavras:
+1. ${!d.busca ? `"Olá!" e a frase "Analisei o perfil da ${nomeV} no Google." (pode trocar "da" por "do" se soar melhor). Só isso nesta frase:
+   NÃO diga qual é o ramo, NÃO use "uma opção" nem descreva o negócio de forma vaga.` : `"Olá!" e UMA frase simples e completa de busca e contexto, começando ${aberturas[h % aberturas.length]}. Dor deste tipo de negócio: ${dor}.${d.versao === 'B' ? `
+   Modelo de frase: "Quem busca ${d.busca} em ${lead.cidade} compara as opções no Google antes de chamar no WhatsApp."` : ''}${d.compat && d.outros >= 1 ? `
+   Em vez disso, a frase 1 pode dizer que você comparou o perfil de ${nomeV} no Google com "outros ${d.outros} negócios de ${d.categoria} em ${lead.cidade}".
+   Esses ${d.outros} são da NOSSA base: nunca diga que aparecem na busca, que estão ao lado nem que são todos os da cidade.` : ''}`}${d.compat && d.outros >= 1 ? '' : `
+   NÃO cite número de concorrentes nem "outros N negócios".`}
+   A frase 1 NÃO usa a palavra "concorrente" (ela aparece uma única vez, na frase 3) e NÃO termina com oração no gerúndio (nada de ", podendo…", ", fazendo…").
+2. ${notaTxt ? `UMA frase de reconhecimento citando, exatamente, "${notaTxt}" (sem elogio exagerado).` : 'PULE esta frase: NÃO cite nota, estrelas nem número de avaliações.'}
+3. A frase "Encontrei ${d.n} pontos que podem fazer o cliente escolher o concorrente." (mantenha "${d.n} pontos que podem fazer o cliente escolher o concorrente", com o número em algarismo). NÃO revele quais são os pontos.
+4. Termine com a pergunta única, exatamente: "Posso te mandar?"
+- Cite a empresa como "${nomeV}" e a cidade ${lead.cidade}. Uma única pergunta em todo o texto (a do final).
+- NÃO use travessão (— ou –) para encadear ideias, nem as palavras "exatamente" e "diagnóstico".${d.versao === 'B' ? `
+- É uma LOJA: fale de produtos, catálogo e WhatsApp. NÃO fale de serviços, agendamento, consultas, reservas nem atendimento.` : `
+- NÃO fale de agendamento.`}
+- PROIBIDO neste e-mail: oferecer site ou falar de site; automação, IA ou robô; preço, valor, plano ou orçamento; reunião, conversa, ligação ou call; casos de sucesso, clientes, depoimentos ou resultados da Novax; urgência ("só hoje", "últimas vagas", "promoção"); elogios ("ótimo", "excelente", "referência", "reputação", "bem avaliada"); promessas ("aumentar vendas", "garantia", "resultados").
+- Use SOMENTE os números fornecidos. Acentuação correta em todas as palavras. Sem links, emojis, colchetes ou chaves.
+- Sem saudação final, assinatura ou rodapé (são adicionados automaticamente).
+
+Exemplo de estrutura (empresa fictícia; não copie frases nem dados):
+${exemploV3}`;
+  const userV3 = `Empresa: ${lead.nome} (cite como "${nomeV}")
+Tipo no Google Maps: ${lead.tipo_google || 'não informado'}
+Cidade: ${lead.cidade}/${lead.estado}
+Busca do cliente: ${d.busca ? `"${d.busca} em ${lead.cidade}"` : 'não informar o ramo'}
+${notaTxt ? `Avaliação no Google: ${notaTxt}` : 'Avaliação no Google: não citar'}
+${d.compat && d.outros >= 1 ? `Comparação (nossa base, não é o resultado da busca): outros ${d.outros} negócios de ${d.categoria} em ${lead.cidade}` : 'Comparação com concorrentes: não citar'}
+Pontos encontrados: ${d.n}`;
+  return [{ json: { lead, tentativa: 1, messages: [{ role: 'system', content: systemV3 }, { role: 'user', content: userV3 }] } }];
+}
 const L = CONFIG.corpoLimites;
 // 21/10: a forma curta do nome vem pronta do código para todo lead (nomeCurtoAssunto) — a IA não escolhe mais.
 const nomeTxt = nomeCurtoAssunto(lead);

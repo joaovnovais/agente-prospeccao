@@ -146,7 +146,7 @@ for (const motor of ['v1', 'v2']) {
   ok(saidas('Salvar card no lead (C)')[0] === 'Avisar João? (C)' && saidas('Avisar João? (C)', 0)[0] === 'Montar aviso de revisão'
      && saidas('Montar aviso de revisão')[0] === 'Enviar aviso de revisão (SMTP)' && saidas('Enviar aviso de revisão (SMTP)')[0] === 'Loop respostas'
      && saidas('Avisar João? (C)', 1)[0] === 'Loop respostas', `[${motor}] resposta de lead: card → aviso ao João só em revisão manual`);
-  ok(/acao_v1 === 'revisao_manual'/.test(no('Avisar João? (C)').parameters.conditions.conditions[0].leftValue), `[${motor}] aviso condicionado a acao_v1 = revisao_manual`);
+  ok(no('Avisar João? (C)').parameters.conditions.conditions[0].leftValue.includes("['revisao_manual', 'pediu_diagnostico'].includes($('Saída (C)').first().json.acao_v1)"), `[${motor}] aviso condicionado a acao_v1 = revisao_manual ou pediu_diagnostico (05/12)`);
   ok(no('Enviar aviso de revisão (SMTP)').onError === 'continueRegularOutput', `[${motor}] falha no aviso não trava o loop de respostas`);
   ok(saidas('Salvar card no lead (B)')[0] === 'Houve envio? (B)' && !w.nodes.some((n) => /aviso/i.test(n.name) && /\(B\)/.test(n.name))
      && !JSON.stringify(w.connections['Revisão manual (e-mail)']).includes('aviso'), `[${motor}] revisão do texto da IA no envio frio continua só no Trello`);

@@ -18,14 +18,14 @@ console.log('Disjuntor (b_resultado_verificacao.js)');
   const rq = (st) => ({ json: st === 'erro' ? { error: { message: 'timeout' } } : { input: 'exemplo@gmail.com', is_reachable: st } });
   const passo = (sd, ex, sts) => rodar('b_resultado_verificacao.js', { input: sts.map(rq), nodes: { 'Loop verificação': [lead] }, staticData: sd, execId: ex })[0].json;
   const sd = {};
-  const a = passo(sd, 'A', ['unknown']);
+  const a = passo(sd, 'A', ['erro']);
   ok(a.incompleto && !a.disjuntor && a.falhasSeguidas === 1, 'falha isolada não abre (falhasSeguidas=1)');
   ok('disjuntor' in a && 'falhasSeguidas' in a, 'saída traz disjuntor e falhasSeguidas');
-  passo(sd, 'A', ['erro']); const c = passo(sd, 'A', ['unknown']);
+  passo(sd, 'A', ['erro']); const c = passo(sd, 'A', ['erro']);
   ok(c.disjuntor && c.falhasSeguidas === CONFIG.reacherFalhasSeguidasMax, `${CONFIG.reacherFalhasSeguidasMax} inconclusivas seguidas abrem`);
-  const sd2 = {}; passo(sd2, 'B', ['unknown']); passo(sd2, 'B', ['unknown']); const z = passo(sd2, 'B', ['invalid']);
+  const sd2 = {}; passo(sd2, 'B', ['erro']); passo(sd2, 'B', ['erro']); const z = passo(sd2, 'B', ['invalid']);
   ok(!z.incompleto && z.falhasSeguidas === 0, 'resultado conclusivo zera o contador');
-  passo(sd2, 'B', ['unknown']); passo(sd2, 'B', ['unknown']); const n = passo(sd2, 'C', ['unknown']);
+  passo(sd2, 'B', ['erro']); passo(sd2, 'B', ['erro']); const n = passo(sd2, 'C', ['erro']);
   ok(n.falhasSeguidas === 1 && !n.disjuntor, 'nova execução zera o contador');
   ok(passo({}, 'D', ['safe', 'unknown']).safe === true, 'safe prevalece sobre unknown no mesmo lead');
 }
@@ -108,7 +108,7 @@ console.log('Watchdog (w_resumo.js)');
   const https = wd.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
   // 13/10: 9ª consulta = bloco semanal (taxa de e-mail confirmado por nicho).
   // 09/10: 10ª consulta = reservas/disjuntor do Reacher do dia.
-  ok(https.length === 10 && https.every((n) => n.executeOnce === true && n.parameters.method === 'GET'), 'watchdog: 10 consultas GET, cada uma com executeOnce');
+  ok(https.length === 12 && https.every((n) => n.executeOnce === true && n.parameters.method === 'GET'), 'watchdog: 12 consultas GET (05/12: + envios e respostas por versão), cada uma com executeOnce');
   ok(wd.id === 'prspWatchdog01' && wd.id !== '6NJ7fIsgaBsWh1iX', 'watchdog tem ID próprio');
 }
 

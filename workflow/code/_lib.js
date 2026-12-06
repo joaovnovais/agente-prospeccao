@@ -112,7 +112,10 @@ function gastoMaximoMensalIA(cfg) {
 // 21/10: sempre existe — o nome curto agora é do código (nomeCurtoAssunto), não da IA (7 das 8 reprovações de 21/10 eram
 // nomes com mais de 4 palavras, em que a IA inventava a forma curta e o código não tinha como corrigir).
 const assuntoPadrao = (lead) => montarAssunto(formatoAssunto(lead), lead, nomeCurtoAssunto(lead));
-function checarFatos(texto, lead) {
+// 05/12 (oferta v3): "permitidos" libera números que vêm do diagnóstico (média dos concorrentes na nossa base) e,
+// com ignorarMinimo, citar poucas avaliações quando isso É o ponto entregue no toque 2.
+function checarFatos(texto, lead, permitidos = {}) {
+  const notasOk = (permitidos.notas || []).map(Number), avalOk = (permitidos.avaliacoes || []).map(Number);
   const erros = [];
   // O nome pode estar cadastrado sem acento no Google (e a IA pode reescrevê-lo em outra caixa): removido sem diferenciar maiúsculas.
   const semNome = lead.nome ? texto.replace(new RegExp(String(lead.nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : texto;
@@ -125,12 +128,12 @@ function checarFatos(texto, lead) {
     .replace(new RegExp(`\\b(${NUM_EXTENSO_RE})(?:\\s+[uú]nicas?)?(?=\\s+(?:avalia|estrela))(?!\\s+avalia[çc][ãa]o[^.;!?]{0,40}?\\d,\\d)`, 'gi'), (_, w) => numExtenso(w))
     .replace(new RegExp(`\\b(nota\\s*(?:de\\s*)?)(${NUM_EXTENSO_RE})(?![\\wÀ-ÿ])`, 'gi'), (_, a, w) => a + numExtenso(w));
   const notas = [...t.matchAll(/(\d(?:,\d)?)\s*estrelas|nota\s*(?:de\s*)?(\d(?:,\d)?)|(\d,\d)/gi)].map((m) => m[1] || m[2] || m[3]);
-  for (const n of notas) if (lead.rating == null || Number(n.replace(',', '.')) !== Number(lead.rating)) erros.push(`nota "${n}" não bate com o Google (${lead.rating ?? 'sem nota'})`);
+  for (const n of notas) if (!notasOk.includes(Number(n.replace(',', '.'))) && (lead.rating == null || Number(n.replace(',', '.')) !== Number(lead.rating))) erros.push(`nota "${n}" não bate com o Google (${lead.rating ?? 'sem nota'})`);
   for (const m of t.matchAll(/nota\s*(?:de\s*)?(\d)(?!\d|,\d)/gi)) erros.push(`nota "${m[1]}" sem casa decimal (use "${fmtNota(lead.rating ?? m[1])}")`);
-  for (const m of t.matchAll(/(\d+)\s*avalia/gi)) if (Number(m[1]) !== Number(lead.total_avaliacoes)) erros.push(`"${m[1]} avaliações" não bate com o Google (${lead.total_avaliacoes ?? 0})`);
+  for (const m of t.matchAll(/(\d+)\s*avalia/gi)) if (!avalOk.includes(Number(m[1])) && Number(m[1]) !== Number(lead.total_avaliacoes ?? 0)) erros.push(`"${m[1]} avaliações" não bate com o Google (${lead.total_avaliacoes ?? 0})`);
   // 06/10: com poucas avaliações, citar nota/quantidade enfraquece a abordagem ("nota 5,0 com 4 avaliações").
   const minAv = CONFIG.minAvaliacoesParaCitarNota || 0;
-  if (lead.total_avaliacoes != null && Number(lead.total_avaliacoes) < minAv && (notas.length || /\d+\s*avalia/i.test(t) || /\bestrelas\b/i.test(t))) {
+  if (!permitidos.ignorarMinimo && lead.total_avaliacoes != null && Number(lead.total_avaliacoes) < minAv && (notas.length || /\d+\s*avalia/i.test(t) || /\bestrelas\b/i.test(t))) {
     erros.push(`cita nota/avaliações com só ${lead.total_avaliacoes} avaliações (mínimo ${minAv})`);
   }
   erros.push(...checarRamo(semNome, lead));
@@ -329,7 +332,9 @@ function checarAssuntoV2(assunto, lead) {
   if (nFmt < 3 || nFmt > 7) erros.push(`formato do config fora de 3-7 palavras ("${fmt}")`);
   if (/!/.test(a)) erros.push('com ponto de exclamação');
   if (/\p{Extended_Pictographic}/u.test(a)) erros.push('com emoji');
-  if (!/^[\p{Lu}0-9]/u.test(a)) erros.push('não começa com letra maiúscula');
+  // 05/12: nome que começa em minúscula no Google ("iFlash") vale como está, se o assunto começa por ele.
+  const comecaPeloNome = [lead.nome, nomeExibicao(lead.nome), nomeCurtoAssunto(lead)].filter(Boolean).some((nm) => a.startsWith(nm));
+  if (!/^[\p{Lu}0-9]/u.test(a) && !comecaPeloNome) erros.push('não começa com letra maiúscula');
   // 21/10: tira do assunto o nome (inteiro, de exibição e a forma curta do código) antes de procurar CAIXA ALTA e dígitos:
   // "Clínica 3D Imagem Facial" não "cita nota" por ter um 3 no nome.
   let semNome = a;
@@ -612,3 +617,257 @@ function dadosBounce(texto) {
   return { codigo, email: email ? email.toLowerCase() : null, nosuchuser: /nosuchuser|endere[çc]o n[ãa]o encontrado|address not found|user unknown/i.test(t) };
 }
 // ---- fim da biblioteca ----
+
+// ===== Oferta v3 ("SDR vendedor", pedido do João em 05/12; decisões de 05/12). =====
+// Toque 1 abre com uma dor real e oferece um diagnóstico gratuito de N pontos; cada ponto sai de um dado que existe
+// no lead ou da comparação com os concorrentes do MESMO nicho e cidade na nossa base (só empresas sem site, por isso
+// o texto diz "outros N negócios de X em Y" e nunca dá a entender que são todos os da cidade).
+const V3 = CONFIG.ofertaV3 || {};
+const tiposDoLead = (lead) => (lead.tipos_google || []).map(String);
+// Alimentação pelo tipo do Google (buffet de eventos fica em A, decisão do João).
+function ehAlimentacao(lead) {
+  if ((V3.nichosSempreServico || []).includes(lead.nicho)) return false;
+  // 06/12 (sombra): só o tipo PRINCIPAL (o 1º que o Google devolve) decide. "food" aparece em pet shops, casas agropecuárias
+  // e até loja de material de construção, e "bar" em salões cadastrados como lounge; na fila, só 1 lead é de alimentação de fato.
+  const al = new Set(V3.tiposAlimentacao || []);
+  const t0 = tiposDoLead(lead)[0] || '';
+  return (t0 !== 'food' && al.has(t0)) || /_restaurant$/.test(t0)
+    || /\b(restaurante|lanchonete|padaria|pizzaria|hamburgueria|sorveteria|confeitaria|cafeteria|a[çc]a[ií]|marmitaria|churrascaria|pastelaria)\b/i.test(String(lead.tipo_google || ''));
+}
+// 06/12 (revisão da sombra, item 9): assistência técnica (celular, informática, eletrônicos) é serviço → A, mesmo com
+// tipo de loja no Google. Vale para o nicho assistencia_celular (config nichosSempreServico) e para nome/tipo de outros nichos.
+const ASSISTENCIA_RE = /assist[eê]ncia t[eé]cnica|\bconsert\w*|\breparo\w*|manuten[cç][aã]o de (celular|notebook|computador|eletr)/i;
+const sempreServico = (lead) => (V3.nichosSempreServico || []).includes(lead.nicho)
+  || ASSISTENCIA_RE.test(`${lead.nome || ''} ${lead.tipo_google || ''}`)
+  || tiposDoLead(lead).some((t) => /^(electronics_repair|cell_phone_repair|computer_repair)$/.test(t));
+const versaoOferta = (lead) => (ehAlimentacao(lead) ? 'C' : sempreServico(lead) || !ehVarejo(lead) ? 'A' : 'B');
+// "negócios de {categoria}" (o grupo de comparação é o nicho) e a busca "{busca} em {cidade}" (termo do catálogo).
+const categoriaV3 = (lead) => (V3.categoriaNicho || {})[lead.nicho] || String(lead.tipo_google || 'empresas do ramo').toLowerCase();
+function buscaV3(lead) {
+  const termos = ((CONFIG.catalogoNichos || []).find((c) => c.nicho === lead.nicho) || {}).termos || [];
+  const tipo = norm(lead.tipo_google);
+  return termos.find((t) => tipo && (norm(t).includes(tipo) || tipo.includes(norm(t)))) || termos[0] || categoriaV3(lead);
+}
+// 06/12 (revisão da sombra, item 4, substitui a decisão 5): comparação com concorrentes e categoria do nicho só quando
+// o tipo do Google bate com o nicho, pela regra de ramo atual (checarRamo no rótulo e nos termos de busca do nicho).
+// Alimentação (C) nunca bate: não há nicho de alimentação na captação. Sem compatibilidade, a busca vem do tipo do Google.
+function nichoCompativel(lead) {
+  if (ehAlimentacao(lead)) return false;
+  const termos = ((CONFIG.catalogoNichos || []).find((c) => c.nicho === lead.nicho) || {}).termos || [];
+  return !checarRamo([(V3.categoriaNicho || {})[lead.nicho] || '', ...termos].join(' '), lead).length;
+}
+const tipoComoBusca = (lead) => {
+  const t = String(lead.tipo_google || '').trim();
+  return t && !(V3.categoriasGenericas || []).includes(t) ? t.toLowerCase() : null;
+};
+// Linha de prospeccao_concorrencia (nicho+cidade, todos os status) menos o próprio lead.
+function grupoConcorrencia(lead, row) {
+  if (!row) return { n: 0, nNota: 0, mediaNota: null, mediaAval: null };
+  const n = Math.max(0, Number(row.n || 0) - 1);
+  const temNota = lead.rating != null;
+  const nNota = Math.max(0, Number(row.n_nota || 0) - (temNota ? 1 : 0));
+  const somaNota = Number(row.soma_nota || 0) - (temNota ? Number(lead.rating) : 0);
+  const somaAval = Number(row.soma_aval || 0) - Number(lead.total_avaliacoes || 0);
+  return { n, nNota, mediaNota: nNota ? Math.round((somaNota / nNota) * 10) / 10 : null, mediaAval: n ? Math.round(somaAval / n) : null };
+}
+// Pontos do diagnóstico, na ordem decidida pelo João (05/12): avaliações < concorrentes, nota < concorrentes, categoria
+// genérica, sem telefone, [sem horário, poucas fotos: só leads com o dado novo do Places], sem site (sempre o último:
+// conta como ponto, mas nunca é o ponto entregue no toque 2). Cada ponto traz a frase factual com os números reais.
+function pontosDiagnostico(lead, grupo = {}, busca = buscaV3(lead)) {
+  const nome = nomeCurtoAssunto(lead);
+  const pts = [];
+  const tot = Number(lead.total_avaliacoes || 0);
+  const minC = V3.minConcorrentes || 3;
+  if (grupo.n >= minC && grupo.mediaAval > 0 && tot < (V3.fatorAvaliacoes || 0.7) * grupo.mediaAval) {
+    pts.push({ tipo: 'avaliacoes', valor: tot, media: grupo.mediaAval, n: grupo.n,
+      frase: tot ? `${nome} tem ${tot} ${tot === 1 ? 'avaliação' : 'avaliações'} no Google, e a média desses ${grupo.n} negócios é de ${grupo.mediaAval} avaliações`
+        : `${nome} ainda não tem avaliações no Google, e a média desses ${grupo.n} negócios é de ${grupo.mediaAval} avaliações` });
+  }
+  // 06/12 (item 8): nota abaixo só com diferença de 0,3 ou mais (comparação em décimos, sem erro de ponto flutuante).
+  if (grupo.nNota >= minC && lead.rating != null && grupo.mediaNota != null
+      && Math.round((grupo.mediaNota - Number(lead.rating)) * 10) >= Math.round((V3.margemNota ?? 0.3) * 10)) {
+    pts.push({ tipo: 'nota', valor: Number(lead.rating), media: grupo.mediaNota, n: grupo.nNota,
+      frase: `${nome} tem nota ${fmtNota(lead.rating)} no Google, e a média dos ${grupo.nNota} desses negócios que têm nota é ${fmtNota(grupo.mediaNota)}` });
+  }
+  if ((V3.categoriasGenericas || []).includes(String(lead.tipo_google || ''))) {
+    pts.push({ tipo: 'categoria', valor: lead.tipo_google,
+      frase: busca ? `a categoria principal de ${nome} no Google está como "${lead.tipo_google}", genérica para quem procura ${busca} em ${lead.cidade}`
+        : `a categoria principal de ${nome} no Google está como "${lead.tipo_google}", uma categoria genérica` });
+  }
+  if (!lead.telefone) pts.push({ tipo: 'telefone', frase: `o perfil de ${nome} no Google não mostra telefone` });
+  if (lead.tem_horario === false) pts.push({ tipo: 'horario', frase: `o perfil de ${nome} no Google não mostra o horário de funcionamento` });
+  if (lead.total_fotos != null && Number(lead.total_fotos) < (V3.fotosMin || 3)) {
+    const k = Number(lead.total_fotos);
+    pts.push({ tipo: 'fotos', valor: k, frase: k ? `o perfil de ${nome} no Google tem só ${k} ${k === 1 ? 'foto' : 'fotos'}` : `o perfil de ${nome} no Google não tem fotos` });
+  }
+  pts.push({ tipo: 'site', frase: `${nome} não tem site cadastrado no Google` });
+  return pts.slice(0, V3.maxPontos || 3);
+}
+// Diagnóstico completo do lead para o envio (vai em prospeccao_envios.diagnostico). Menos de minPontos → v2 (decisão 05/12).
+function diagnosticoV3(lead, rowConcorrencia) {
+  const compat = nichoCompativel(lead);
+  const grupo = compat ? grupoConcorrencia(lead, rowConcorrencia) : { n: 0, nNota: 0, mediaNota: null, mediaAval: null };
+  const busca = compat ? buscaV3(lead) : tipoComoBusca(lead);
+  const pontos = pontosDiagnostico(lead, grupo, busca);
+  const elegivel = !!V3.ativa && pontos.length >= (V3.minPontos || 2);
+  return { elegivel, versao: versaoOferta(lead), n: pontos.length, pontos, outros: grupo.n, grupo, compat,
+    categoria: compat ? categoriaV3(lead) : null, busca };
+}
+// Assunto v3: formato da versão sorteado pelo código (fixo por lead), com nome curto, cidade, busca e N.
+function assuntoV3(lead, diag) {
+  // Sem busca (tipo do Google genérico e nicho incompatível), os formatos com {busca} ficam de fora.
+  const fs = ((V3.assuntos || {})[diag.versao] || []).filter((f) => diag.busca || !f.includes('{busca}'));
+  const f = fs[Number(fmix64(BigInt('0x' + fnv64('v3:' + String(lead.id ?? lead.nome ?? '')))) % BigInt(fs.length || 1))] || '{N} pontos sobre {nome} no Google';
+  const a = f.replace('{nome}', nomeCurtoAssunto(lead)).replace('{cidade}', lead.cidade).replace('{busca}', diag.busca).replace('{N}', String(diag.n));
+  // O nome vai exatamente como está no Google ("iFlash" continua minúsculo no começo do assunto).
+  return a;
+}
+const citaNotaV3 = (lead) => lead.rating != null && lead.total_avaliacoes != null && lead.total_avaliacoes >= CONFIG.minAvaliacoesParaCitarNota;
+// Números por extenso antes de "pontos"/"outros" contam como número.
+const numerosV3 = (texto) => {
+  const t = String(texto).replace(new RegExp(`\\b(${NUM_EXTENSO_RE})(?=\\s+(pontos?|outros?|minutos?)\\b)`, 'gi'), (_, w) => numExtenso(w));
+  return t;
+};
+const OFERTA_T1_RE = [
+  [/\bsites?\b/i, 'oferece site no toque 1'], [/automa[tç]|intelig[êe]ncia artificial|\bIA\b|\brob[ôo]/i, 'oferece automação no toque 1'],
+  [/R\$|\bpre[çc]os?\b|\bvalor(es)?\b|\bmensalidade|\bor[çc]amento|\bplanos?\b|\bcusta\b|\bcobr/i, 'fala de preço no toque 1'],
+  [/reuni[ãa]o|videochamada|\bcall\b|\bliga[çc][ãa]o\b|bate-papo|conversar? (online|por v[ií]deo)|\bagend(ar|amos) (uma|um)\b/i, 'pede reunião no toque 1'],
+];
+const CASO_SUCESSO_RE = /caso de sucesso|depoimento|nossos clientes|clientes da novax|j[áa] ajud(ei|amos)|ajudamos (outr|empresas|v[áa]ri)|outras empresas como|atendemos (outr|v[áa]ri|mais de)|resultados? (que|de|dos) (nossos|outros) clientes|empresas que atendemos/i;
+const TODOS_RE = /\btod[oa]s (os|as) (concorrentes|neg[óo]cios|empresas|\w+ de)|da cidade (inteira|toda)|toda a cidade/i;
+function checarNumerosV3(texto, permitidos, lead = {}) {
+  let semNome = String(texto);
+  for (const nm of [lead.nome, nomeExibicao(lead.nome), lead.nome && nomeCurtoAssunto(lead), lead.cidade].filter(Boolean)) semNome = semNome.replace(new RegExp(escRe(nm), 'gi'), ' ');
+  const t = numerosV3(semNome).replace(/(\d)\.(\d)/g, '$1,$2');
+  const ok = new Set(permitidos.map((x) => (typeof x === 'number' && !Number.isInteger(x) ? fmtNota(x) : String(x))));
+  const erros = [];
+  for (const m of t.matchAll(/\d+(?:,\d+)?/g)) {
+    if (/^\d+$/.test(m[0]) && /^\s*minutos? de leitura/i.test(t.slice(m.index + m[0].length)) && Number(m[0]) <= 3) continue;
+    if (!ok.has(m[0])) erros.push(`número "${m[0]}" sem dado calculado`);
+  }
+  return erros;
+}
+// Toque 1 v3 (regras do João, 05/12, item 1.4) + regras de sempre (acentos, fatos, elogios, ramo, loja sem serviço).
+// Última oração da frase começando por gerúndio (", podendo desistir…"). Exclui palavras em -ndo que não são gerúndio.
+const GERUNDIO_FIM_RE = /,\s*(?!(?:quando|segundo|mundo|fundo|lindo|redondo|profundo|oriundo)\b)[a-zà-ú]+(?:ando|endo|indo)\b[^,]*[.!?]$/i;
+function checarCorpoV3(corpo, lead, diag) {
+  const erros = [];
+  const c = String(corpo || '').trim();
+  const palavras = c.split(/\s+/).filter(Boolean).length;
+  if (palavras < (V3.palavrasMin || 20) || palavras > (V3.palavrasMax || 70)) erros.push(`com ${palavras} palavras (fora de ${V3.palavrasMin}-${V3.palavrasMax})`);
+  if (c.split(/\n\s*\n/).filter((p) => p.trim()).length > 3) erros.push('com mais de 3 parágrafos');
+  // 06/12 (revisão da sombra, itens 6 e 7): estrutura fixa, frases curtas, uma pergunta só, sem travessão encadeando ideias.
+  const fim = `${diag.n} pontos que podem fazer o cliente escolher o concorrente`;
+  if (!norm(numerosV3(c)).includes(norm(fim))) erros.push(`sem a frase "encontrei ${fim}"`);
+  if (!/Posso te mandar\?\s*$/.test(c)) erros.push('não termina com "Posso te mandar?"');
+  if ((c.match(/\?/g) || []).length > 1) erros.push('com mais de uma pergunta');
+  if (/[—–]/.test(c)) erros.push('com travessão longo encadeando ideias');
+  if (/\bexatamente\b/i.test(c)) erros.push('usa "exatamente"');
+  if (/diagn[óo]stic/i.test(c)) erros.push('usa "diagnóstico"');
+  const frases = c.split(/(?<=[.!?])\s+/).map((f) => f.trim()).filter((f) => f && !/^ol[áa][!,.]?$/i.test(f));
+  if (frases.length > 4) erros.push(`com ${frases.length} frases (máximo 4)`);
+  for (const f of frases) { const k = f.split(/\s+/).length; if (k > 25) { erros.push(`com frase longa (${k} palavras)`); break; } }
+  // 06/12 (ajustes finais do João): "concorrente" só na frase fixa; nada de gerúndio solto no fim da frase;
+  // sem comparação de ramo, nada de descrição vaga do negócio ("uma opção").
+  const nConc = (c.match(/\bconcorr[eê]nt\w*|\bconcorr[eê]ncia\b/gi) || []).length;
+  if (nConc > 1) erros.push(`usa "concorrente" ${nConc} vezes (máximo 1, a da frase fixa)`);
+  if (frases.some((f) => GERUNDIO_FIM_RE.test(f))) erros.push('com frase terminando em gerúndio solto ("…, podendo …")');
+  if (/\buma op[cç][aã]o\b|\bum neg[oó]cio como\b|\bseu tipo de neg[oó]cio\b/i.test(c)) erros.push('descreve o negócio de forma vaga');
+  if (!diag.busca && !/^Ol[áa]!\s*Analisei o perfil d[ao]\s/i.test(c)) erros.push('sem ramo para citar e não abre com "Analisei o perfil da … no Google."');
+  // Item 5: os outros N são da nossa base, não o resultado da busca.
+  if (frases.some((f) => /\boutr[oa]s\s+\d+/.test(numerosV3(f)) && /busca|pesquis|procur|aparece|ao lado|resultado|encontrad/i.test(f))
+      || /aparece\w*\s+(n[ae]ss?a|n[ae]st?a|na)\s+(busca|pesquisa)/i.test(c)) erros.push('trata os outros negócios da base como resultado da busca');
+  for (const [re, nome] of OFERTA_T1_RE) if (re.test(c)) erros.push(nome);
+  if (CASO_SUCESSO_RE.test(c)) erros.push('cita caso de sucesso, cliente ou resultado da Novax');
+  if (URGENCIA_RE.test(c)) erros.push('com urgência falsa ("' + c.match(URGENCIA_RE)[0] + '")');
+  if (TODOS_RE.test(c)) erros.push('dá a entender que são todos os concorrentes da cidade');
+  const t = numerosV3(c);
+  const citados = [...t.matchAll(/(\d+)\s+pontos?\b/gi)].map((m) => Number(m[1]));
+  if (!citados.length) erros.push(`não cita os ${diag.n} pontos`);
+  for (const k of citados) if (k !== diag.n) erros.push(`cita ${k} pontos, mas o diagnóstico tem ${diag.n}`);
+  if (/\bm[ée]dia\b/i.test(c) && !diag.pontos.some((p) => p.tipo === 'avaliacoes' || p.tipo === 'nota')) erros.push('cita média sem o dado calculado');
+  const outros = [...t.matchAll(/\boutr[oa]s\s+(\d+)/gi)].map((m) => Number(m[1]));
+  for (const k of outros) if (k !== diag.outros) erros.push(`cita "outros ${k}", mas a base tem ${diag.outros}`);
+  const permit = [diag.n, diag.outros];
+  if (citaNotaV3(lead)) permit.push(Number(lead.rating), Number(lead.total_avaliacoes));
+  erros.push(...checarNumerosV3(c, permit, lead));
+  if (/\bnota\b/i.test(c) && !citaNotaV3(lead)) erros.push('cita nota com poucas avaliações ou sem nota');
+  if (NOTA_VIRGULA_RE.test(c)) erros.push('cita a nota como "nota X, N avaliações" (use "nota X com N avaliações")');
+  if (/[\[\]{}]/.test(c)) erros.push('com placeholder entre colchetes/chaves');
+  if (/https?:\/\/|www\./i.test(c)) erros.push('com link');
+  if (RECUSA_RE.test(c)) erros.push('com texto de recusa/meta-comentário da IA');
+  const primeiro = norm(nomeCurtoAssunto(lead)).split(' ').find((w) => w.length > 2) || '';
+  if (primeiro && !norm(c).includes(primeiro)) erros.push('não cita o nome da empresa');
+  erros.push(...checarFatos(c, lead));
+  if (diag.versao === 'B') erros.push(...checarVarejo(c, lead, false));
+  return erros.map((e) => 'corpo ' + e);
+}
+function checarAssuntoV3(assunto, lead, diag) {
+  return String(assunto || '').trim() === assuntoV3(lead, diag) ? [] : [`assunto diferente do formato v3 ("${assuntoV3(lead, diag)}")`];
+}
+// Toques 2 e 3 da v3 (mesma conversa). Toque 2: entrega o 1º ponto com o dado real e oferece os outros N-1.
+// Toque 3: despedida; deixa a porta aberta para os outros pontos, sem pedido novo.
+function checarCorpoFollowupV3(corpo, lead, toque, diag, anteriores = []) {
+  const F = CONFIG.followup;
+  const erros = [];
+  const c = String(corpo || '').trim();
+  const palavras = c.split(/\s+/).filter(Boolean).length;
+  const min = toque === 3 ? 15 : F.palavrasMin;
+  if (palavras < min || palavras > F.palavrasMax) erros.push(`com ${palavras} palavras (fora de ${min}-${F.palavrasMax})`);
+  if (/[\[\]{}]/.test(c)) erros.push('com placeholder entre colchetes/chaves');
+  if (/https?:\/\/|www\./i.test(c)) erros.push('com link');
+  if (RECUSA_RE.test(c)) erros.push('com texto de recusa/meta-comentário da IA');
+  if (URGENCIA_RE.test(c)) erros.push('com urgência falsa ("' + c.match(URGENCIA_RE)[0] + '")');
+  if (CASO_SUCESSO_RE.test(c)) erros.push('cita caso de sucesso, cliente ou resultado da Novax');
+  if (TODOS_RE.test(c)) erros.push('dá a entender que são todos os concorrentes da cidade');
+  for (const [re, nome] of OFERTA_T1_RE) if (re.test(c)) erros.push(nome.replace('no toque 1', `no toque ${toque}`));
+  const pessoa = norm(CONFIG.remetente.nomePessoa || '');
+  if (pessoa && new RegExp(`\\bsou (o|a) ${escRe(pessoa)}\\b`).test(norm(c))) erros.push('se apresenta de novo (é resposta na mesma conversa)');
+  const janelas = (s) => { const w = norm(s).split(' ').filter(Boolean); const o = new Set(); for (let i = 0; i + 6 <= w.length; i++) o.add(w.slice(i, i + 6).join(' ')); return o; };
+  const ant = new Set(anteriores.flatMap((a) => [...janelas(a)]));
+  const rep = [...janelas(c)].find((j) => ant.has(j));
+  if (rep) erros.push(`repete o e-mail anterior ("${rep}")`);
+  if (SIM_OU_NAO_RE.test(c)) erros.push('com "sim ou não"');
+  const p1 = (diag.pontos || [])[0] || {};
+  const resto = Math.max(0, (diag.n || 0) - 1);
+  const permit = [diag.n, resto, diag.outros];
+  if (citaNotaV3(lead)) permit.push(Number(lead.rating), Number(lead.total_avaliacoes));
+  const permitidos = { notas: [], avaliacoes: [], ignorarMinimo: false };
+  if (toque === 2) {
+    if (p1.tipo === 'site' || !p1.tipo) erros.push('toque 2 sem ponto entregável (o 1º ponto não pode ser "sem site")');
+    if (/\bsem site\b|n[ãa]o tem site/i.test(c)) erros.push('toque 2 entrega "sem site" (é o produto, nunca o ponto entregue)');
+    if (p1.tipo === 'avaliacoes') {
+      permit.push(p1.valor, p1.media, p1.n); permitidos.avaliacoes.push(p1.valor, p1.media); permitidos.ignorarMinimo = true;
+      if (!new RegExp(`\\b${p1.media}\\b`).test(c) || (p1.valor && !new RegExp(`\\b${p1.valor}\\b`).test(c))) erros.push('toque 2 não traz o dado real do 1º ponto (avaliações e média)');
+    } else if (p1.tipo === 'nota') {
+      permit.push(p1.valor, p1.media, p1.n, Number(lead.rating), Number(lead.total_avaliacoes)); permitidos.notas.push(p1.media); permitidos.ignorarMinimo = true;
+      if (!c.includes(fmtNota(p1.media)) || !c.includes(fmtNota(p1.valor))) erros.push('toque 2 não traz o dado real do 1º ponto (nota e média)');
+    } else if (p1.tipo === 'categoria') {
+      if (!norm(c).includes(norm(p1.valor))) erros.push(`toque 2 não cita a categoria "${p1.valor}"`);
+    } else if (p1.tipo === 'telefone') {
+      if (!/telefone/i.test(c)) erros.push('toque 2 não fala do telefone');
+    } else if (p1.tipo === 'horario') {
+      if (!/hor[áa]rio/i.test(c)) erros.push('toque 2 não fala do horário');
+    } else if (p1.tipo === 'fotos') {
+      permit.push(p1.valor);
+      if (!/fotos?/i.test(c)) erros.push('toque 2 não fala das fotos');
+    }
+    if (!/\?\s*$/.test(c)) erros.push('toque 2 não termina com pergunta direta');
+  } else if (toque === 3) {
+    if (!/(parar de (te |lhes? )?(escrever|mandar)|n[ãa]o vou mais (te )?(escrever|mandar)|[úu]ltim[ao] (mensagem|e-?mail)|n[ãa]o (vou|volto a) insistir|n[ãa]o quero incomodar|para n[ãa]o incomodar)/i.test(c)) erros.push('toque 3 sem a despedida');
+    if (!/pontos?/i.test(c)) erros.push('toque 3 não deixa a porta aberta para os pontos');
+  }
+  // 06/12 (revisão da sombra, item 10): concordância. Resta 1 → "o outro ponto"; restam 2+ → "os outros N pontos".
+  if (resto >= 1) {
+    const certo = resto === 1 ? 'o outro ponto' : `os outros ${resto} pontos`;
+    const tn = norm(numerosV3(c));
+    if (!new RegExp(`\\b${norm(certo)}\\b`).test(tn)) erros.push(`toque ${toque} sem "${certo}"`);
+    if (/\bos outros pontos\b/.test(tn)) erros.push('"os outros pontos" sem o número');
+    if (resto === 1 && /\b(os outros|outros \d+)\b/.test(tn)) erros.push('plural com 1 ponto restante');
+    if (resto >= 2 && /\bo outro\b/.test(tn)) erros.push(`singular com ${resto} pontos restantes`);
+  }
+  erros.push(...checarNumerosV3(c, permit, lead));
+  erros.push(...checarFatos(c, lead, permitidos));
+  if (diag.versao === 'B') erros.push(...checarVarejo(c, lead, false));
+  return erros.map((e) => 'corpo ' + e);
+}

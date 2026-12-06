@@ -23,12 +23,17 @@ const fila = (sd, exec) => rodar('b_montar_fila.js', { staticData: sd, execId: e
 
 console.log('Hotfix 09/10: disjuntor aberto → sem fallback no dia');
 {
-  // Sequência de 09/10 (#518): 2 conclusivos, depois 3 inconclusivos seguidos → disjuntor.
+  // Sequência de 09/10 (#518): 2 conclusivos, depois 3 leads seguidos com erro da API → disjuntor.
+  // 05/12: com a Verifalia, "unknown" não conta mais (decisão do João); só erro da API.
   const sd = {};
   verificar(sd, 'E518', 'invalid'); verificar(sd, 'E518', 'invalid');
-  verificar(sd, 'E518', 'unknown'); verificar(sd, 'E518', 'unknown');
+  verificar(sd, 'E518', 'erro'); verificar(sd, 'E518', 'erro');
   const d = verificar(sd, 'E518', 'erro');
-  ok(d.disjuntor === true && d.falhasSeguidas === CONFIG.reacherFalhasSeguidasMax, 'cenário: disjuntor abre no 3º inconclusivo seguido');
+  ok(d.disjuntor === true && d.falhasSeguidas === CONFIG.reacherFalhasSeguidasMax, 'cenário: disjuntor abre no 3º erro de API seguido');
+  {
+    const u = {}; verificar(u, 'U1', 'unknown'); verificar(u, 'U1', 'unknown'); const x = verificar(u, 'U1', 'unknown');
+    ok(x.disjuntor === false && fila(u, 'U1').filter((l) => l.fila.modo === 'fallback').length === 2, '05/12: 3 unknown seguidos NÃO abrem o disjuntor (fallback normal)');
+  }
   const f = fila(sd, 'E518');
   ok(!f.some((l) => l.fila.modo === 'fallback'), 'fila sem nenhum lead de fallback');
   ok(f.length === 1 && f[0].id === 'T' && f[0].fila.modo === 'texto', 'quem já tem e-mail confirmado continua na fila (não usa o Reacher)');

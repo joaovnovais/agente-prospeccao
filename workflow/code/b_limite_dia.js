@@ -4,6 +4,9 @@ const s = $input.first().json || {};
 // 21/10: teto de gasto no lugar da trava ":free" (regra em _lib.js → gastoMaximoMensalIA).
 const gastoIA = gastoMaximoMensalIA(CONFIG);
 if (!gastoIA.ok) throw new Error('Config inválida: ' + gastoIA.motivo);
+// 05/12: feriado nacional (mesma lista do follow-up, CONFIG.feriados) → sem envio frio e sem verificação (em 20/11 houve
+// envio). Fim de semana já fica fora pelo agendamento (seg–sex).
+if ((CONFIG.feriados || []).includes(diaBRT(new Date()))) return [];
 let semanaEnvio = 1;
 if (s.primeiro_envio) semanaEnvio = Math.floor((Date.now() - new Date(s.primeiro_envio).getTime()) / (7 * 864e5)) + 1;
 const r = CONFIG.rampUpEnviosPorDia;

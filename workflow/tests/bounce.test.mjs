@@ -86,7 +86,7 @@ console.log('Estrutura do workflow');
   ok(/prospeccao_contatos\?on_conflict=email/.test(mb.parameters.url) && mb.retryOnFail, 'Marcar bounce: upsert em prospeccao_contatos, com retry');
   ok(/'Dados bounce'/.test(no('Saída (C)').parameters.jsCode), 'Saída (C) conhece "Dados bounce"');
   ok(/acao === 'bounce' \? 'bounce'/.test(no('Gravar resposta bruta').parameters.jsonBody), 'gravação bruta já entra com acao_v1 = bounce');
-  ok(/=== 'revisao_manual'/.test(JSON.stringify(no('Avisar João? (C)').parameters)), 'aviso ao João só para revisão manual (bounce não avisa)');
+  ok(JSON.stringify(no('Avisar João? (C)').parameters).includes("['revisao_manual', 'pediu_diagnostico'].includes(") && !/bounce/.test(JSON.stringify(no('Avisar João? (C)').parameters)), 'aviso ao João só para revisão manual e pediu_diagnostico (bounce não avisa)');
   ok(/!!\$\('Saída \(C\)'\)\.first\(\)\.json\.trello_lista/.test(JSON.stringify(no('Registrar no Trello? (C)').parameters)), 'sem trello_lista → sem card');
   const wd = JSON.parse(readFileSync(`${R}/dist/novax-robson-watchdog.json`, 'utf8'));
   const resp = wd.nodes.find((x) => x.name === 'W: respostas hoje');

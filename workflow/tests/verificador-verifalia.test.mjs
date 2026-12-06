@@ -70,7 +70,8 @@ console.log('Fase 1 (variações) e disjuntor');
   ok(!inval.safe && !inval.incompleto && !inval.disjuntor, 'só Undeliverable → lead verificado, sem contar no disjuntor');
   let ult;
   for (let i = 0; i < CONFIG.reacherFalhasSeguidasMax; i++) ult = fase1(verificar(['x@exemplo.com.br'], [job('r' + i, 'Risky', 'MailboxValidationTimeout')], [{}]), sd);
-  ok(CONFIG.reacherFalhasSeguidasMax === 3 && ult.disjuntor === true && ult.falhasSeguidas === 3, 'disjuntor continua: 3 inconclusivos seguidos (Risky/Unknown)');
+  // 05/12 (decisão do João): Risky/Unknown da Verifalia é resultado do e-mail, não erro da API → não abre o disjuntor.
+  ok(CONFIG.reacherFalhasSeguidasMax === 3 && ult.disjuntor === false && ult.soUnknown === true, '05/12: 3 inconclusivos seguidos (Risky/Unknown) NÃO abrem o disjuntor');
   const sem = fase1(verificar(['y@gmail.com'], [{ statusCode: 402 }], [{}]), {}, 'E2');
   ok(sem.semCreditos === true && !sem.safe, '402 nas variações → semCreditos (vai para "Sem orçamento Reacher")');
   const sd2 = {};
@@ -118,8 +119,8 @@ console.log('Workflow gerado');
   ok(saidas('Variações reservadas')[0] === 'Verifalia - variações do nome' && saidas('Verifalia - variações do nome')[0] === 'Verifalia - aguardar (variações do nome)'
      && saidas('Verifalia - aguardar (variações do nome)')[0] === 'Verifalia → resultado (variações do nome)'
      && saidas('Verifalia → resultado (variações do nome)')[0] === 'Resultado verificação (código)', 'variações: reserva → POST → espera → resultado → fase 1');
-  ok(saidas('Resultado verificação (código)')[0] === 'Verifalia sem créditos? (variações)' && saidas('Verifalia sem créditos? (variações)', 0)[0] === 'Sem orçamento Reacher'
-     && saidas('Verifalia sem créditos? (variações)', 1)[0] === 'Reacher travou?', 'variações: 402 → "Sem orçamento Reacher"; senão segue para o disjuntor');
+  ok(saidas('Resultado verificação (código)')[0] === 'Verifalia sem créditos? (variações)' && saidas('Verifalia sem créditos? (variações)', 0)[0] === 'Registrar disjuntor'
+     && saidas('Verifalia sem créditos? (variações)', 1)[0] === 'Reacher travou?', '05/12: variações: 402 → disjuntor (motivo "creditos"); senão segue para o disjuntor por erro');
   ok(saidas('Separar candidatos')[0] === 'Verifalia - candidatos da IA' && saidas('Verifalia → resultado (candidatos da IA)')[0] === 'Verifalia sem créditos? (candidatos)'
      && saidas('Verifalia sem créditos? (candidatos)', 0)[0] === 'Parar: orçamento do Reacher' && saidas('Verifalia sem créditos? (candidatos)', 1)[0] === 'Escolher melhor e-mail',
      'candidatos: 402 → "Parar: orçamento do Reacher" (sem fallback, excedente amanhã)');

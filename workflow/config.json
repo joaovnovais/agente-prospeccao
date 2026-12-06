@@ -548,6 +548,100 @@
     "redirecionarPara": "joaovictornovais8@gmail.com",
     "prefixoTeste": "[TESTE 2.0 → followup] "
   },
+  "ofertaV3": {
+    "ativa": true,
+    "minPontos": 2,
+    "maxPontos": 3,
+    "minConcorrentes": 3,
+    "fatorAvaliacoes": 0.7,
+    "margemNota": 0.3,
+    "fotosMin": 3,
+    "palavrasMin": 20,
+    "palavrasMax": 70,
+    "assuntos": {
+      "A": [
+        "{nome} está perdendo clientes no Google?",
+        "{N} pontos sobre {nome} no Google",
+        "Uma análise de {nome} no Google",
+        "Clientes de {nome} no Google de {cidade}"
+      ],
+      "B": [
+        "Quem procura {busca} em {cidade} encontra {nome}?",
+        "{N} pontos sobre {nome} no Google",
+        "Uma análise de {nome} no Google"
+      ],
+      "C": [
+        "{nome} no Google: {N} pontos que custam pedidos",
+        "{N} pontos sobre {nome} no Google",
+        "Uma análise de {nome} no Google"
+      ]
+    },
+    "categoriaNicho": {
+      "oficina_mecanica": "oficina mecânica",
+      "salao_barbearia": "salão de beleza e barbearia",
+      "pet_veterinaria": "pet shop e veterinária",
+      "material_construcao": "material de construção",
+      "academia_pilates": "academia e pilates",
+      "contabilidade": "contabilidade",
+      "imobiliaria": "imobiliária",
+      "autoescola": "autoescola",
+      "escola_idiomas": "escola de idiomas",
+      "vidracaria_marmoraria": "vidraçaria e marmoraria",
+      "serralheria": "serralheria",
+      "fisioterapia": "fisioterapia",
+      "otica": "ótica",
+      "assistencia_celular": "assistência técnica de celular",
+      "buffet_eventos": "buffet e eventos",
+      "dedetizadora": "dedetização",
+      "grafica": "gráfica",
+      "odontologia_estetica": "odontologia e estética",
+      "advocacia": "advocacia",
+      "estetica_harmonizacao": "estética",
+      "varejo_local": "loja de roupas e cosméticos"
+    },
+    "categoriasGenericas": [
+      "Fabricante",
+      "Serviços",
+      "Loja",
+      "Consultoria",
+      "Saúde",
+      "Ponto de interesse",
+      "Escritório da empresa",
+      "Instituição educacional",
+      "Estabelecimento",
+      "Empresa"
+    ],
+    "tiposAlimentacao": [
+      "restaurant",
+      "cafe",
+      "coffee_shop",
+      "bakery",
+      "meal_delivery",
+      "meal_takeaway",
+      "sandwich_shop",
+      "pizza_restaurant",
+      "fast_food_restaurant",
+      "ice_cream_shop",
+      "confectionery",
+      "dessert_shop",
+      "juice_shop",
+      "acai_shop",
+      "snack_bar",
+      "bar",
+      "brazilian_restaurant",
+      "hamburger_restaurant",
+      "barbecue_restaurant",
+      "steak_house",
+      "food_court",
+      "deli",
+      "diner",
+      "candy_store"
+    ],
+    "nichosSempreServico": [
+      "buffet_eventos",
+      "assistencia_celular"
+    ]
+  },
   "feriados": [
     "2026-11-02",
     "2026-11-15",

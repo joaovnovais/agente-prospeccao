@@ -27,6 +27,16 @@ if (fallback) {
   // (11 das 18 novas tentativas de 07/10 foram assim). Segue direto para "Há candidatos novos?" → descarte.
   if (!cands.length) return [{ json: { ...out, ok: true, sem_candidato: true, candidatos: [], assunto: null, corpo: null } }];
 }
+// 05/12 (oferta v3): assunto montado pelo código (formato da versão A/B/C) e corpo pelas regras do item 1.4 do pedido.
+if (L.diag && L.diag.elegivel) {
+  let corrigido = false;
+  if (typeof o.assunto !== 'string' || checarAssuntoV3(o.assunto.trim(), L, L.diag).length) { o.assunto = assuntoV3(L, L.diag); corrigido = true; }
+  if (typeof o.corpo !== 'string' || !o.corpo.trim()) erros.push('corpo ausente');
+  else erros.push(...checarCorpoV3(o.corpo, L, L.diag));
+  if (erros.length) return [{ json: { ...out, ok: false, tipo_falha: 'schema', erro: 'schema inválido (v3): ' + erros.join('; '), raw: String(p.raw).slice(0, 3000) } }];
+  return [{ json: { ...out, ok: true, candidatos: cands.slice(0, CONFIG.maxCandidatosEmail), assunto: o.assunto.trim(), corpo: o.corpo.trim(),
+    assunto_corrigido: corrigido, versao_copy: 'v3' } }];
+}
 // 13/10 (b): assunto "Presença digital para …" (8 das 18 novas tentativas de 07/10, apesar da regra no prompt) é trocado
 // por um assunto padrão, sem nova chamada à IA. Copy v2: vale para qualquer assunto reprovado (formato, nota, padrão antigo)
 // quando o nome tem até 4 palavras e o código monta sozinho o formato sorteado. As demais checagens valem para o assunto novo.

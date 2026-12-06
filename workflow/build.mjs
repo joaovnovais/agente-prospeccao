@@ -169,7 +169,9 @@ code('Montar buscas da semana', 'a_montar_buscas.js', [2, 0]);
 // (a_proxima_pagina.js), dentro de limitePlacesPorExecucao. Cada página reserva 1 chamada na cota mensal (RPC).
 // O field mask precisa pedir "nextPageToken": sem isso o Places nunca devolve o token (0 de 38 buscas até 05/10).
 const TETO_PLACES = Math.min(CONFIG.limiteMensalPlaces, CONFIG.tetoMensalPlaces || CONFIG.limiteMensalPlaces);
-const FIELD_MASK = 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus,places.primaryType,places.primaryTypeDisplayName,places.types,nextPageToken';
+const FIELD_MASK = 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.businessStatus,places.primaryType,places.primaryTypeDisplayName,places.types,places.regularOpeningHours,places.photos,nextPageToken';
+// 05/12 (oferta v3): horário (Enterprise) e fotos (Pro) não mudam a faixa de preço da Text Search: nota, avaliações,
+// telefone e site já cobram Enterprise (cobrança pela faixa mais alta pedida; doc oficial de uso e cobrança do Places).
 // A estrutura tem sempre 3 ondas; quem liga/desliga é CONFIG.paginacao.paginasMax em tempo de execução (a_proxima_pagina.js):
 // com 1, "Próxima página (p2)" devolve { fim: true } e o fluxo vai direto ao resumo. Ligar = só mudar o config.
 const PAGINAS = 3;
@@ -261,7 +263,8 @@ code('Variações reservadas', 'b_variacoes_reservadas.js', [8.5, 1.2]);
 code('Sem orçamento Reacher', 'b_sem_orcamento_reacher.js', [9, 0.8]);
 // Disjuntor registrado no Supabase: o watchdog das 10:15 avisa "Reacher travou".
 supa('Registrar disjuntor', [11, 1.2], { method: 'POST', path: '/prospeccao_reacher_reservas',
-  body: `={{ JSON.stringify({ origem: 'robson:disjuntor', qtd: 0, ok: false }) }}` });
+  // 05/12: o motivo vai na origem (robson:disjuntor:autenticacao|creditos|erros) para o watchdog dizer a causa real.
+  body: `={{ JSON.stringify({ origem: 'robson:disjuntor:' + ($json.motivoDisjuntor || 'erros'), qtd: 0, ok: false }) }}` });
 iff('Próxima variação?', '$json.proxima === true', [10, 2]);
 code('Próxima variação', 'b_proxima_variacao.js', [9, 1.9]);
 iff('E-mail do nome confirmado?', '$json.safe === true', [10, 2.4]);
@@ -271,7 +274,8 @@ supa('Salvar contato verificado', [11, 2], { method: 'POST', path: '/prospeccao_
   body: `={{ JSON.stringify({ lead_id: $json.lead.id, email: $json.email, origem: 'codigo_nome', reacher_status: 'safe', reacher_raw: $json.reacher, verificado_em: new Date().toISOString() }) }}` });
 supa('Marcar verificação (lead)', [12, 2.4], { method: 'PATCH',
   path: `/prospeccao_leads?id=eq.{{ $('Resultado verificação (código)').first().json.lead.id }}`,
-  body: `={{ JSON.stringify({ verificacao_codigo_em: $('Resultado verificação (código)').first().json.incompleto ? null : new Date().toISOString() }) }}` });
+  // 05/12: patch montado em b_resultado_verificacao.js (unknown volta uma vez; no 2º, sem_email).
+  body: `={{ JSON.stringify($('Resultado verificação (código)').first().json.patch) }}` });
 code('Fim da verificação', 'b_resumo_verificacao.js', [6, 3.2]);
 supa('Buscar fila com e-mail', [7, 3.2], { path: `/prospeccao_leads?select=*,contatos:prospeccao_contatos!inner(id,email,reacher_status,reacher_raw,bloqueado)&status=eq.novo&contatos.reacher_status=eq.safe&contatos.bloqueado=is.false&order=created_at.asc,id.asc&limit={{ $('Calcular limite do dia').first().json.lote }}` });
 supa('Buscar fila fallback', [8, 3.2], { path: `/prospeccao_leads?select=*&status=eq.novo&verificacao_codigo_em=not.is.null&order=updated_at.asc,id.asc&limit={{ $('Calcular limite do dia').first().json.lote }}` });
@@ -282,6 +286,9 @@ loop('Loop leads', [4, 4]);
 supa('Status envios (lead)', [5, 4], { path: '/prospeccao_status_envio?select=*' });
 code('Checar limite (lead)', 'b_cabe_no_dia.js', [6, 4]);
 iff('Cabe no limite?', '$json.cabe === true', [7, 4]);
+// 05/12 (oferta v3): concorrência do lead na nossa base (mesmo nicho e cidade) para os pontos do diagnóstico.
+supa('Buscar concorrência (lead)', [7.5, 3.6], { path: '/prospeccao_concorrencia', soft: true,
+  query: { select: '*', nicho: `={{ 'eq.' + $json.lead.nicho }}`, cidade: `={{ 'eq.' + $json.lead.cidade }}` } });
 code('Pedido IA - e-mail', 'b_pedido_ia.js', [8, 4]);
 reservarIA('Reservar cota IA (e-mail)', [9, 4]);
 iff('Cota IA ok? (e-mail)', '$json.ok === true', [10, 4]);
@@ -332,7 +339,8 @@ chain('Reservar Reacher (variações)', 'Reacher liberado? (variações)');
 link('Reacher liberado? (variações)', 'Variações reservadas', 0); link('Reacher liberado? (variações)', 'Sem orçamento Reacher', 1);
 link('Variações reservadas', VF_VAR); link('Sem orçamento Reacher', 'Fim da verificação'); link('Tem variação?', 'Resultado verificação (código)', 1);
 chain(VF_VAR_RES, 'Resultado verificação (código)', 'Verifalia sem créditos? (variações)');
-link('Verifalia sem créditos? (variações)', 'Sem orçamento Reacher', 0); link('Verifalia sem créditos? (variações)', 'Reacher travou?', 1);
+// 05/12: 402 da Verifalia (créditos acabaram antes do teto do banco) é erro da API → disjuntor (motivo "creditos").
+link('Verifalia sem créditos? (variações)', 'Registrar disjuntor', 0); link('Verifalia sem créditos? (variações)', 'Reacher travou?', 1);
 // Disjuntor: consulta inconclusiva → encerra a fase 1 já (sem acumular timeouts) e segue p/ a fila com o que já foi confirmado.
 link('Reacher travou?', 'Registrar disjuntor', 0); link('Registrar disjuntor', 'Fim da verificação'); link('Reacher travou?', 'Próxima variação?', 1);
 link('Próxima variação?', 'Próxima variação', 0); link('Próxima variação', 'Reservar Reacher (variações)'); link('Próxima variação?', 'E-mail do nome confirmado?', 1);
@@ -342,7 +350,7 @@ chain('Fim da verificação', 'Buscar fila com e-mail', 'Buscar fila fallback', 
 
 link('Loop leads', 'Status envios (lead)', 1);
 chain('Status envios (lead)', 'Checar limite (lead)', 'Cabe no limite?');
-link('Cabe no limite?', 'Pedido IA - e-mail', 0); link('Cabe no limite?', 'Loop leads', 1);
+link('Cabe no limite?', 'Buscar concorrência (lead)', 0); link('Buscar concorrência (lead)', 'Pedido IA - e-mail'); link('Cabe no limite?', 'Loop leads', 1);
 chain('Pedido IA - e-mail', 'Teto do fallback?');
 link('Teto do fallback?', 'Parar: teto do fallback', 0); link('Teto do fallback?', 'Reservar cota IA (e-mail)', 1);
 chain('Reservar cota IA (e-mail)', 'Cota IA ok? (e-mail)');
@@ -415,6 +423,8 @@ code('Revisão manual (resposta)', 'c_revisao.js', [15, 16]);
 supa('Salvar classificação', [15, 12], { method: 'PATCH', path: `/prospeccao_envios?id=eq.{{ $('Contexto da resposta').first().json.envio.id }}`,
   body: `={{ JSON.stringify({ classificacao_ia: Object.assign({}, $('Contexto da resposta').first().json.envio.classificacao_ia, { qualificacao: $json.q, modelo: $json.modelo }) }) }}` });
 code('Decidir próxima ação', 'c_decidir.js', [16, 12]);
+iff('Diagnóstico? (C)', `$json.acao === 'diagnostico'`, [16.5, 11]);
+code('Pediu diagnóstico', 'c_diagnostico.js', [17, 10.5]);
 iff('Agendar?', `$json.acao === 'agendar'`, [17, 12]);
 iff('Propor?', `$json.acao === 'propor'`, [17, 14]);
 iff('Revisão? (C)', `$json.acao === 'revisao'`, [17, 16]);
@@ -462,7 +472,8 @@ chain('OpenRouter - qualificar', 'Validar resposta IA - qualificação', 'JSON v
 link('JSON válido? (resposta)', 'Salvar classificação', 0); link('JSON válido? (resposta)', 'Ainda tem tentativa? (resposta)', 1);
 link('Ainda tem tentativa? (resposta)', 'Pausa retry (resposta)', 0); link('Ainda tem tentativa? (resposta)', 'Revisão manual (resposta)', 1);
 chain('Pausa retry (resposta)', 'Preparar retry - qualificação', 'Pedido IA - qualificação');
-chain('Salvar classificação', 'Decidir próxima ação', 'Agendar?');
+chain('Salvar classificação', 'Decidir próxima ação', 'Diagnóstico? (C)');
+link('Diagnóstico? (C)', 'Pediu diagnóstico', 0); link('Diagnóstico? (C)', 'Agendar?', 1); link('Pediu diagnóstico', 'Saída (C)');
 link('Agendar?', 'Calendar - checar horário', 0); link('Agendar?', 'Propor?', 1);
 link('Propor?', 'Calendar - freeBusy (proposta)', 0); link('Propor?', 'Revisão? (C)', 1);
 link('Revisão? (C)', 'Revisão manual (resposta)', 0); link('Revisão? (C)', 'Dados bloqueio', 1);
@@ -481,7 +492,7 @@ supa('Registrar ação v1', [0.5, 21], { method: 'PATCH', path: '/prospeccao_res
   body: `={{ JSON.stringify({ acao_v1: $('Saída (C)').first().json.acao_v1 || 'desconhecida' }) }}` });
 // Resposta de lead em revisão manual (qualquer motivo) → além do card, e-mail curto ao João com o link do card.
 // Só no ramo C: revisão de texto da IA no envio frio (ramo B) continua só no Trello.
-iff('Avisar João? (C)', `$('Saída (C)').first().json.acao_v1 === 'revisao_manual'`, [8, 21]);
+iff('Avisar João? (C)', `['revisao_manual', 'pediu_diagnostico'].includes($('Saída (C)').first().json.acao_v1)`, [8, 21]);
 code('Montar aviso de revisão', 'c_aviso_revisao.js', [9, 21]);
 smtp('Enviar aviso de revisão (SMTP)', 'Montar aviso de revisão', [10, 21]);
 cauda('(C)', 'Saída (C)', 20, 'Loop respostas', 'Loop respostas', 'Registrar ação v1', 'Avisar João? (C)');
@@ -526,10 +537,14 @@ supa('W: contatos pendentes', [9, 0], { path: '/prospeccao_leads?select=id,conta
 // Bloco semanal (segundas): view da migration 006. Falha suave: sem a view, o resumo diário sai normalmente.
 supa('W: Reacher hoje', [9.2, 1], { path: `/prospeccao_reacher_reservas?select=origem,qtd,ok&em=gte.{{ ${HOJE}.inicio }}`, soft: true });
 supa('W: confirmação por nicho', [9.5, 1], { path: '/prospeccao_confirmacao_nicho?select=*&order=captados.desc', soft: true });
+// 05/12 (oferta v3, item 1.9): envios do toque 1 por versão (desde o deploy da v3, quando versao_copy passou a ser gravada)
+// e respostas de leads (sem bounce e sem teste), para a decisão de janeiro.
+supa('W: envios por versão', [9.7, 1.5], { path: '/prospeccao_envios?select=lead_id,versao_copy,versao_oferta&tipo=eq.prospeccao&teste=is.false&status=eq.enviado&versao_copy=not.is.null&limit=5000', soft: true });
+supa('W: respostas por versão', [9.9, 1.5], { path: '/prospeccao_respostas?select=lead_id,acao_v1&teste=is.false&or=(acao_v1.is.null,acao_v1.neq.bounce)&lead_id=not.is.null&limit=5000', soft: true });
 code('Montar resumo', 'w_resumo.js', [10, 0]);
 smtp('Enviar resumo (SMTP)', 'Montar resumo', [11, 0]);
 chain('Diário - Watchdog', 'Janela de hoje', 'W: status envio', 'W: envios hoje', 'W: verificados hoje', 'W: contatos hoje',
-  'W: uso API hoje', 'W: respostas hoje', 'W: fila sem verificação', 'W: contatos pendentes', 'W: Reacher hoje', 'W: confirmação por nicho', 'Montar resumo',
+  'W: uso API hoje', 'W: respostas hoje', 'W: fila sem verificação', 'W: contatos pendentes', 'W: Reacher hoje', 'W: confirmação por nicho', 'W: envios por versão', 'W: respostas por versão', 'Montar resumo',
   'Enviar resumo (SMTP)');
 link('Teste manual (watchdog)', 'Janela de hoje');
 // Cada consulta roda UMA vez: sem isso o n8n repete o nó para cada item recebido do anterior e os números se multiplicam.
@@ -547,8 +562,8 @@ add('Teste manual (follow-up)', 'n8n-nodes-base.manualTrigger', 1, {}, [0, 1]);
 schedule('Diário - Follow-up', '0 9 * * 1-5', [0, 0]);
 code('FU: início', 'f_inicio.js', [1, 0]);
 supa('FU: status envio', [2, 0], { path: '/prospeccao_status_envio?select=*' });
-supa('FU: envios', [3, 0], { path: '/prospeccao_envios?select=id,lead_id,contato_id,tipo,toque,teste,status,enviado_em,message_id,gmail_thread_id,assunto,corpo,resposta_recebida_em,'
-  + 'lead:prospeccao_leads(id,nome,cidade,estado,nicho,status,rating,total_avaliacoes,tipo_google,tipos_google,retomar_em),'
+supa('FU: envios', [3, 0], { path: '/prospeccao_envios?select=id,lead_id,contato_id,tipo,toque,teste,status,enviado_em,message_id,gmail_thread_id,assunto,corpo,resposta_recebida_em,versao_copy,versao_oferta,diagnostico,'
+  + 'lead:prospeccao_leads(id,nome,cidade,estado,nicho,status,rating,total_avaliacoes,tipo_google,tipos_google,telefone,retomar_em),'
   + 'contato:prospeccao_contatos(id,email,bloqueado,bloqueado_motivo)&tipo=in.(prospeccao,followup)&status=eq.enviado&order=enviado_em.asc&limit=5000' });
 supa('FU: respostas', [4, 0], { path: '/prospeccao_respostas?select=lead_id&lead_id=not.is.null&or=(acao_v1.is.null,acao_v1.neq.bounce)&limit=5000' });
 code('FU: elegíveis', 'f_elegiveis.js', [5, 0]);

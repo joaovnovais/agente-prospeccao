@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const R = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 const CONFIG = JSON.parse(readFileSync(`${R}/config.json`, 'utf8'));
+CONFIG.ofertaV3 = { ...CONFIG.ofertaV3, ativa: false }; // 05/12: este arquivo testa o prompt da v2
 const LIB = readFileSync(`${R}/code/_lib.js`, 'utf8');
 const lib = new Function('CONFIG', LIB + '; return { formatoAssunto, montarAssunto, nomeExibicao, nomeSugerePlural, checarAssuntoV2, checarCorpoV2, assuntoPadrao, nomeCurtoAssunto, normalizarCaixa, rodapeLGPD, textoParaHtml };')(CONFIG);
 const rodar = (file, { input = [], nodes = {}, staticData = {} } = {}) =>

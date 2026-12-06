@@ -67,16 +67,36 @@ console.log('Uma variação por vez, parando no 1º confirmado');
   ok(h.semCreditos && !h.proxima && h.creditos === 2, '402 da Verifalia → para na hora (sem próxima variação)');
 }
 
-console.log('Disjuntor continua por lead');
+console.log('05/12: unknown da Verifalia volta uma vez e no 2º vira sem_email; não abre o disjuntor');
 {
   const sd = {};
-  const x1 = verificarLead(sd, 'E3', lead('X1', 'Casa da Aurora Fictícia'), ['unknown', 'unknown', 'unknown', 'unknown']);
-  ok(!x1.disjuntor && x1.falhasSeguidas === 1, '4 variações inconclusivas do MESMO lead contam 1 (não abrem o disjuntor)');
+  const u1 = verificarLead(sd, 'U', lead('U1', 'Aurora Fictícia Pet'), ['unknown', 'unknown']);
+  ok(u1.soUnknown && !u1.disjuntor && u1.patch.verificacao_codigo_em === null && u1.patch.verificacao_unknown === 1 && !u1.patch.status, '1º unknown: volta para a fila (verificacao_unknown = 1)');
+  const u2 = verificarLead(sd, 'U', { ...lead('U2', 'Aurora Fictícia Pet'), verificacao_unknown: 1 }, ['unknown', 'invalid']);
+  ok(u2.patch.status === 'sem_email' && u2.patch.verificacao_unknown === 2 && !!u2.patch.verificacao_codigo_em && !u2.disjuntor, '2º unknown: sem_email');
+  const u3 = verificarLead(sd, 'U', lead('U3', 'Aurora Fictícia Pet'), ['unknown', 'unknown']);
+  const u4 = verificarLead(sd, 'U', lead('U4', 'Aurora Fictícia Pet'), ['unknown', 'unknown']);
+  ok(!u3.disjuntor && !u4.disjuntor, 'unknown em vários leads seguidos não abre o disjuntor (caso de 04/12)');
+  const ok1 = verificarLead({}, 'U', lead('U5', 'Aurora Fictícia Pet'), ['invalid', 'invalid']);
+  ok(!!ok1.patch.verificacao_codigo_em && !ok1.patch.status, 'todas invalid: verificado (segue para o fallback como antes)');
+  const au = rodar('b_resultado_verificacao.js', { input: [{ json: { input: 'x@gmail.com', error: 'verifalia 401', auth: true, http: 401 } }], staticData: {}, execId: 'A',
+    nodes: { 'Loop verificação': [{ json: lead('A1', 'Aurora Fictícia Pet') }] } })[0].json;
+  ok(au.disjuntor && au.motivoDisjuntor === 'autenticacao', 'autenticação recusada (401/403) abre o disjuntor na hora');
+  const cr = rodar('b_resultado_verificacao.js', { input: [{ json: { input: 'x@gmail.com', error: 'verifalia 402', sem_creditos: true } }], staticData: {}, execId: 'C',
+    nodes: { 'Loop verificação': [{ json: lead('C1', 'Aurora Fictícia Pet') }] } })[0].json;
+  ok(cr.disjuntor && cr.motivoDisjuntor === 'creditos' && cr.semCreditos, '402 (créditos acabaram na Verifalia) abre o disjuntor (motivo "creditos")');
+}
+console.log('Disjuntor continua por lead (erros da API)');
+{
+  const sd = {};
+  // 05/12 (decisão do João): só erro da API conta para o disjuntor; "unknown" é resultado do e-mail.
+  const x1 = verificarLead(sd, 'E3', lead('X1', 'Casa da Aurora Fictícia'), ['erro', 'erro', 'erro', 'erro']);
+  ok(!x1.disjuntor && x1.falhasSeguidas === 1, '4 variações com erro do MESMO lead contam 1 (não abrem o disjuntor)');
   verificarLead(sd, 'E3', lead('X2', 'Aurora Fictícia Pet'), ['erro', 'unknown']);
-  const x3 = verificarLead(sd, 'E3', lead('X3', 'Aurora Fictícia Pet'), ['unknown', 'unknown']);
-  ok(x3.disjuntor && x3.falhasSeguidas === CONFIG.reacherFalhasSeguidasMax, `${CONFIG.reacherFalhasSeguidasMax} leads inconclusivos seguidos abrem`);
+  const x3 = verificarLead(sd, 'E3', lead('X3', 'Aurora Fictícia Pet'), ['erro', 'erro']);
+  ok(x3.disjuntor && x3.motivoDisjuntor === 'erros' && x3.falhasSeguidas === CONFIG.reacherFalhasSeguidasMax, `${CONFIG.reacherFalhasSeguidasMax} leads seguidos com erro da API abrem (motivo "erros")`);
   const sd2 = {};
-  verificarLead(sd2, 'E4', lead('Y1', 'Aurora Fictícia Pet'), ['unknown', 'unknown']);
+  verificarLead(sd2, 'E4', lead('Y1', 'Aurora Fictícia Pet'), ['erro', 'erro']);
   verificarLead(sd2, 'E4', lead('Y2', 'Aurora Fictícia Pet'), ['invalid', 'safe']);
   ok(sd2.reacherFalhas === 0, 'lead conclusivo zera o contador');
 }
@@ -91,8 +111,8 @@ console.log('Estrutura do workflow');
   ok(saidas('Reacher travou?', 1)[0] === 'Próxima variação?' && saidas('Próxima variação?', 0)[0] === 'Próxima variação'
      && saidas('Próxima variação')[0] === 'Reservar Reacher (variações)' && saidas('Próxima variação?', 1)[0] === 'E-mail do nome confirmado?',
     'laço: sem confirmação e com variação restante → reserva 1 crédito e consulta a próxima');
-  ok(saidas('Verifalia sem créditos? (variações)', 0)[0] === 'Sem orçamento Reacher' && saidas('Reacher liberado? (variações)', 1)[0] === 'Sem orçamento Reacher',
-    '402 e teto do banco continuam encerrando a verificação do dia');
+  ok(saidas('Verifalia sem créditos? (variações)', 0)[0] === 'Registrar disjuntor' && saidas('Reacher liberado? (variações)', 1)[0] === 'Sem orçamento Reacher',
+    '05/12: 402 → disjuntor; teto do banco (cota diária) continua encerrando a verificação normalmente');
   ok(CONFIG.verificacaoPorExecucao >= 25, `lote de verificação ${CONFIG.verificacaoPorExecucao} (os 25 créditos deixam de ficar parados no lote de 15)`);
 }
 

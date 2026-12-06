@@ -37,7 +37,8 @@ console.log('Reserva que falha cai no ramo fechado (sem consulta), sem derrubar 
   ok(saidas('Reacher liberado? (variações)', 0)[0] === 'Variações reservadas', 'só o ramo "liberado" chega na Verifalia');
   // Fora as reservas, nenhum nó do Supabase ganhou onError novo (escrita que falha 3 vezes continua parando a execução).
   const soft = supa(w).filter((n) => n.onError).map((n) => n.name).sort();
-  const esperado = ['Gravar resposta bruta', 'Motor v2: só registra', 'Registrar ação v1', 'Reservar Reacher (candidatos)', 'Reservar Reacher (variações)',
+  // 05/12: "Buscar concorrência (lead)" falha suave (sem a linha, o lead segue com os pontos que não dependem da concorrência).
+  const esperado = ['Buscar concorrência (lead)', 'Gravar resposta bruta', 'Motor v2: só registra', 'Registrar ação v1', 'Reservar Reacher (candidatos)', 'Reservar Reacher (variações)',
     'Reservar cota IA (e-mail)', 'Reservar cota IA (resposta)', 'Reservar cota Places', 'Reservar cota Places (p2)', 'Reservar cota Places (p3)'].sort();
   ok(JSON.stringify(soft) === JSON.stringify(esperado), 'tolerância a erro só nas reservas e nos registros de resposta que já a tinham');
 }
