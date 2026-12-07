@@ -108,7 +108,7 @@ console.log('Watchdog (w_resumo.js)');
   const https = wd.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
   // 13/10: 9ª consulta = bloco semanal (taxa de e-mail confirmado por nicho).
   // 09/10: 10ª consulta = reservas/disjuntor do Reacher do dia.
-  ok(https.length === 12 && https.every((n) => n.executeOnce === true && n.parameters.method === 'GET'), 'watchdog: 12 consultas GET (05/12: + envios e respostas por versão), cada uma com executeOnce');
+  ok(https.length === 13 && https.every((n) => n.executeOnce === true && n.parameters.method === 'GET'), 'watchdog: 13 consultas GET (05/12: + envios e respostas por versão; 07/12: + textos fixos), cada uma com executeOnce');
   ok(wd.id === 'prspWatchdog01' && wd.id !== '6NJ7fIsgaBsWh1iX', 'watchdog tem ID próprio');
 }
 

@@ -9,7 +9,20 @@ if (CONFIG.modoTeste.forcarRespostaMalformadaNaTentativa === ped.tentativa) {
 }
 
 const out = { lead: ped.lead, tentativa: ped.tentativa, messages: ped.messages, modelo: $input.first().json.model || null };
-if (!p.ok) return [{ json: { ...out, ok: false, tipo_falha: p.tipo_falha, erro: p.erro, raw: String(p.raw).slice(0, 3000) } }];
+// 07/12 (pacote v3-fallback): na última tentativa reprovada do toque 1 v3, monta o texto fixo (sem IA) e passa pelo mesmo
+// validador. Só no modo texto (e-mail já confirmado) ou com candidatos já aprovados: o texto fixo não sugere e-mails.
+// Se o fixo também reprovar, a falha original segue para a revisão manual, como antes.
+const ultima = ped.tentativa >= CONFIG.maxTentativasIA;
+const fixoV3 = (falha, cands = []) => {
+  const L0 = ped.lead;
+  if (!ultima || !(L0.diag && L0.diag.elegivel) || (L0.fila?.modo !== 'texto' && !cands.length)) return falha;
+  const corpo = textoFixoV3(L0, L0.diag);
+  const e = checarCorpoV3(corpo, L0, L0.diag);
+  if (e.length) return { ...falha, erro: `${falha.erro} | texto fixo também reprovado: ${e.join('; ')}` };
+  return { ...out, ok: true, candidatos: cands.slice(0, CONFIG.maxCandidatosEmail), assunto: assuntoV3(L0, L0.diag), corpo,
+    assunto_corrigido: true, versao_copy: 'v3', texto_fallback: true, erro_ia: String(falha.erro || '').slice(0, 500) };
+};
+if (!p.ok) return [{ json: fixoV3({ ...out, ok: false, tipo_falha: p.tipo_falha, erro: p.erro, raw: String(p.raw).slice(0, 3000) }) }];
 
 const o = p.obj || {};
 const erros = [];
@@ -32,8 +45,8 @@ if (L.diag && L.diag.elegivel) {
   let corrigido = false;
   if (typeof o.assunto !== 'string' || checarAssuntoV3(o.assunto.trim(), L, L.diag).length) { o.assunto = assuntoV3(L, L.diag); corrigido = true; }
   if (typeof o.corpo !== 'string' || !o.corpo.trim()) erros.push('corpo ausente');
-  else erros.push(...checarCorpoV3(o.corpo, L, L.diag));
-  if (erros.length) return [{ json: { ...out, ok: false, tipo_falha: 'schema', erro: 'schema inválido (v3): ' + erros.join('; '), raw: String(p.raw).slice(0, 3000) } }];
+  else { o.corpo = corrigirNotaInteira(o.corpo); erros.push(...checarCorpoV3(o.corpo, L, L.diag)); }
+  if (erros.length) return [{ json: fixoV3({ ...out, ok: false, tipo_falha: 'schema', erro: 'schema inválido (v3): ' + erros.join('; '), raw: String(p.raw).slice(0, 3000) }, cands) }];
   return [{ json: { ...out, ok: true, candidatos: cands.slice(0, CONFIG.maxCandidatosEmail), assunto: o.assunto.trim(), corpo: o.corpo.trim(),
     assunto_corrigido: corrigido, versao_copy: 'v3' } }];
 }
@@ -49,6 +62,7 @@ if (typeof o.assunto !== 'string' || /^presenca digital para/.test(norm(o.assunt
 if (typeof o.assunto !== 'string' || o.assunto.trim().length < 5 || o.assunto.length > 90) erros.push('assunto ausente ou fora de 5-90 caracteres');
 // Copy v2: limites do corpo (caracteres e palavras) vêm de CONFIG.corpoLimites, em checarCorpoV2.
 if (typeof o.corpo !== 'string' || !o.corpo.trim()) erros.push('corpo ausente');
+if (typeof o.corpo === 'string') o.corpo = corrigirNotaInteira(o.corpo); // 07/12: "nota 5" → "nota 5,0"
 if (typeof o.corpo === 'string' && o.corpo.trim()) {
   erros.push(...checarCorpoV2(o.corpo, L));
   if (/[\[\]{}]/.test(o.corpo)) erros.push('corpo contém placeholder entre colchetes/chaves');

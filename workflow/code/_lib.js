@@ -789,7 +789,7 @@ function checarCorpoV3(corpo, lead, diag) {
   const outros = [...t.matchAll(/\boutr[oa]s\s+(\d+)/gi)].map((m) => Number(m[1]));
   for (const k of outros) if (k !== diag.outros) erros.push(`cita "outros ${k}", mas a base tem ${diag.outros}`);
   const permit = [diag.n, diag.outros];
-  if (citaNotaV3(lead)) permit.push(Number(lead.rating), Number(lead.total_avaliacoes));
+  if (citaNotaV3(lead)) permit.push(Number(lead.rating), fmtNota(lead.rating), Number(lead.total_avaliacoes)); // 07/12: nota inteira (5,0) também como "5,0"
   erros.push(...checarNumerosV3(c, permit, lead));
   if (/\bnota\b/i.test(c) && !citaNotaV3(lead)) erros.push('cita nota com poucas avaliações ou sem nota');
   if (NOTA_VIRGULA_RE.test(c)) erros.push('cita a nota como "nota X, N avaliações" (use "nota X com N avaliações")');
@@ -801,6 +801,32 @@ function checarCorpoV3(corpo, lead, diag) {
   erros.push(...checarFatos(c, lead));
   if (diag.versao === 'B') erros.push(...checarVarejo(c, lead, false));
   return erros.map((e) => 'corpo ' + e);
+}
+// 07/12 (pacote v3-fallback, pedido do João): "nota 5" vira "nota 5,0" antes de validar, em vez de reprovar
+// (um lead foi para revisão manual em 07/12 só por isso). Só mexe em nota inteira; o valor continua sendo conferido.
+const corrigirNotaInteira = (t) => String(t || '').replace(/(\bnota\s*(?:de\s*)?)(\d)(?!\d|[,.]\d)/gi, '$1$2,0');
+// 07/12: texto fixo (sem IA) quando a IA falha nas 3 tentativas. Passa pelo mesmo validador; só se o fixo reprovar o
+// lead vai para revisão manual. Toque 1: comparação (ou "Analisei o perfil…"), nota se houver, frase fixa e pergunta.
+function textoFixoV3(lead, diag) {
+  const nomeV = nomeCurtoAssunto(lead);
+  const abre = diag.compat && diag.outros >= 1 && diag.busca && diag.categoria
+    ? `Comparei o perfil da ${nomeV} no Google com outros ${diag.outros} negócios de ${diag.categoria} em ${lead.cidade}.`
+    : `Analisei o perfil da ${nomeV} no Google.`;
+  // "Vocês têm nota…" (e não "A X tem nota…"): o toque 2 fixo entrega o 1º ponto como "X tem nota…" e não pode repetir o toque 1.
+  const nota = citaNotaV3(lead) ? ` Vocês têm nota ${fmtNota(lead.rating)} com ${lead.total_avaliacoes} avaliações.` : '';
+  return `Olá! ${abre}${nota} Encontrei ${diag.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+}
+// Toques 2 e 3 fixos da v3: o 2 entrega o 1º ponto (frase do diagnóstico, com os dados reais) e oferece o resto; o 3 se despede.
+function textoFixoFollowupV3(lead, toque, diag) {
+  const nomeV = nomeCurtoAssunto(lead);
+  const resto = Math.max(1, (diag.n || 0) - 1);
+  const restoTxt = resto === 1 ? 'o outro ponto' : `os outros ${resto} pontos`;
+  if (toque === 3) return `Vou parar de escrever por aqui para não incomodar. Se em algum momento quiser ${restoTxt} sobre ${nomeV}, é só responder este e-mail. Sucesso!`;
+  // "No Google, …" na frente e sem o "no Google" do meio: o toque 1 costuma ter "o perfil da {EMPRESA} no Google",
+  // e o validador recusa 6 palavras seguidas repetidas do e-mail anterior.
+  const f = String(((diag.pontos || [])[0] || {}).frase || '').trim().replace(/ no Google(?=[\s,.])/, '');
+  const p1 = `No Google, ${f}`;
+  return `Olá de novo! ${p1}. Quem compara perfis no Google costuma ficar com o que mostra mais informação. ${resto === 1 ? 'O outro ponto é' : `Os outros ${resto} pontos são`} tão simples de resolver quanto esse. Posso te mandar ${restoTxt}?`;
 }
 function checarAssuntoV3(assunto, lead, diag) {
   return String(assunto || '').trim() === assuntoV3(lead, diag) ? [] : [`assunto diferente do formato v3 ("${assuntoV3(lead, diag)}")`];
@@ -831,7 +857,7 @@ function checarCorpoFollowupV3(corpo, lead, toque, diag, anteriores = []) {
   const p1 = (diag.pontos || [])[0] || {};
   const resto = Math.max(0, (diag.n || 0) - 1);
   const permit = [diag.n, resto, diag.outros];
-  if (citaNotaV3(lead)) permit.push(Number(lead.rating), Number(lead.total_avaliacoes));
+  if (citaNotaV3(lead)) permit.push(Number(lead.rating), fmtNota(lead.rating), Number(lead.total_avaliacoes));
   const permitidos = { notas: [], avaliacoes: [], ignorarMinimo: false };
   if (toque === 2) {
     if (p1.tipo === 'site' || !p1.tipo) erros.push('toque 2 sem ponto entregável (o 1º ponto não pode ser "sem site")');
@@ -840,7 +866,7 @@ function checarCorpoFollowupV3(corpo, lead, toque, diag, anteriores = []) {
       permit.push(p1.valor, p1.media, p1.n); permitidos.avaliacoes.push(p1.valor, p1.media); permitidos.ignorarMinimo = true;
       if (!new RegExp(`\\b${p1.media}\\b`).test(c) || (p1.valor && !new RegExp(`\\b${p1.valor}\\b`).test(c))) erros.push('toque 2 não traz o dado real do 1º ponto (avaliações e média)');
     } else if (p1.tipo === 'nota') {
-      permit.push(p1.valor, p1.media, p1.n, Number(lead.rating), Number(lead.total_avaliacoes)); permitidos.notas.push(p1.media); permitidos.ignorarMinimo = true;
+      permit.push(p1.valor, p1.media, p1.n, fmtNota(p1.valor), fmtNota(p1.media), Number(lead.rating), fmtNota(lead.rating), Number(lead.total_avaliacoes)); permitidos.notas.push(p1.media); permitidos.ignorarMinimo = true;
       if (!c.includes(fmtNota(p1.media)) || !c.includes(fmtNota(p1.valor))) erros.push('toque 2 não traz o dado real do 1º ponto (nota e média)');
     } else if (p1.tipo === 'categoria') {
       if (!norm(c).includes(norm(p1.valor))) erros.push(`toque 2 não cita a categoria "${p1.valor}"`);

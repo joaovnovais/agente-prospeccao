@@ -13,4 +13,6 @@ return [{ json: { ok, gmailId: corpoResp.id || null, envio: {
   status: ok ? 'enviado' : 'erro',
   erro: ok ? null : `gmail ${r.statusCode || 'sem resposta'}: ${JSON.stringify(corpoResp.error || r.error || '').slice(0, 400)}`,
   teste: it.estagio === 'teste',
+  // 07/12 (pacote v3-fallback): texto fixo, sem IA.
+  texto_fallback: (() => { try { return $('FU: validar texto').first().json.texto_fallback === true; } catch (e) { return false; } })(),
 } } }];

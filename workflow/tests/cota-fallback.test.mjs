@@ -143,7 +143,7 @@ console.log('Estrutura do workflow');
      && wd.connections['W: Reacher hoje'].main[0][0].node === 'W: confirmação por nicho'
      && wd.connections['W: confirmação por nicho'].main[0][0].node === 'W: envios por versão'
      && wd.connections['W: envios por versão'].main[0][0].node === 'W: respostas por versão'
-     && wd.connections['W: respostas por versão'].main[0][0].node === 'Montar resumo', 'consultas do Reacher, semanal e por versão (05/12) antes de "Montar resumo"');
+     && wd.connections['W: respostas por versão'].main[0][0].node === 'W: textos fixos' && wd.connections['W: textos fixos'].main[0][0].node === 'Montar resumo', 'consultas do Reacher, semanal e por versão (05/12) e textos fixos (07/12) antes de "Montar resumo"');
   const sql = readFileSync(`${R}/../supabase/006_confirmacao_nicho.sql`, 'utf8');
   ok(/create or replace view/i.test(sql) && !/\b(drop|alter|delete|update|insert)\b/i.test(sql) && /revoke all .* from anon, authenticated/i.test(sql),
      'migration 006 é só uma view (aditiva), sem acesso para anon/authenticated');

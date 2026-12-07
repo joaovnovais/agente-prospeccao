@@ -72,6 +72,13 @@ const blocoV3 = enviosVer.length
      ...porVersao.map((v) => `- ${v.nome}: ${v.envios} envio(s), ${v.respostas} resposta(s) (${v.taxa})`),
      `- pediu_diagnostico: ${pediuDiag}`].join('\n')
   : '\nOferta v3 — ainda sem envios com versão gravada.';
+// 07/12 (pacote v3-fallback): textos fixos (sem IA) hoje e desde o deploy, por toque.
+const fixos = $('W: textos fixos').all().map((i) => i.json).filter((r) => r && r.tipo);
+const iniHoje = new Date(j.inicio).getTime();
+const fixosHoje = fixos.filter((r) => new Date(r.enviado_em).getTime() >= iniHoje);
+const porToque = (rs) => [1, 2, 3].map((t) => `toque ${t}: ${rs.filter((r) => (r.tipo === 'prospeccao' ? 1 : Number(r.toque)) === t).length}`).join(', ');
+const blocoFixos = `
+Textos fixos (IA falhou 3 vezes; texto do código): ${fixosHoje.length} hoje (${porToque(fixosHoje)}) · ${fixos.length} desde 07/12 (${porToque(fixos)})`;
 const assunto = alertas.length ? `[ALERTA Robson] ${alertas.join(' · ')}` : `[Robson] ${reais} e-mail${reais === 1 ? '' : 's'} hoje`;
 
 const texto = [
@@ -88,6 +95,7 @@ const texto = [
   `Fila para o próximo envio: ${contatosPendentes} contato(s) confirmado(s) · ${filaSemVerificacao} lead(s) sem verificação`,
   alertas.length ? `\nALERTAS: ${alertas.join('; ')}` : '',
   blocoV3,
+  blocoFixos,
   semanal,
   '',
   'Painel de execuções: https://hooks.novax.ia.br/workflow/prspAgenteProsp1/executions',

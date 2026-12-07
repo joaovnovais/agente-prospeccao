@@ -541,10 +541,12 @@ supa('W: confirmação por nicho', [9.5, 1], { path: '/prospeccao_confirmacao_ni
 // e respostas de leads (sem bounce e sem teste), para a decisão de janeiro.
 supa('W: envios por versão', [9.7, 1.5], { path: '/prospeccao_envios?select=lead_id,versao_copy,versao_oferta&tipo=eq.prospeccao&teste=is.false&status=eq.enviado&versao_copy=not.is.null&limit=5000', soft: true });
 supa('W: respostas por versão', [9.9, 1.5], { path: '/prospeccao_respostas?select=lead_id,acao_v1&teste=is.false&or=(acao_v1.is.null,acao_v1.neq.bounce)&lead_id=not.is.null&limit=5000', soft: true });
+// 07/12 (pacote v3-fallback): envios com texto fixo (a IA falhou nas 3 tentativas), toque 1 e follow-up. Falha suave.
+supa('W: textos fixos', [9.95, 1.5], { path: '/prospeccao_envios?select=tipo,toque,enviado_em&texto_fallback=is.true&teste=is.false&status=eq.enviado&limit=5000', soft: true });
 code('Montar resumo', 'w_resumo.js', [10, 0]);
 smtp('Enviar resumo (SMTP)', 'Montar resumo', [11, 0]);
 chain('Diário - Watchdog', 'Janela de hoje', 'W: status envio', 'W: envios hoje', 'W: verificados hoje', 'W: contatos hoje',
-  'W: uso API hoje', 'W: respostas hoje', 'W: fila sem verificação', 'W: contatos pendentes', 'W: Reacher hoje', 'W: confirmação por nicho', 'W: envios por versão', 'W: respostas por versão', 'Montar resumo',
+  'W: uso API hoje', 'W: respostas hoje', 'W: fila sem verificação', 'W: contatos pendentes', 'W: Reacher hoje', 'W: confirmação por nicho', 'W: envios por versão', 'W: respostas por versão', 'W: textos fixos', 'Montar resumo',
   'Enviar resumo (SMTP)');
 link('Teste manual (watchdog)', 'Janela de hoje');
 // Cada consulta roda UMA vez: sem isso o n8n repete o nó para cada item recebido do anterior e os números se multiplicam.
