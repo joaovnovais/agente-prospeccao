@@ -44,15 +44,36 @@ if (lead.diag.elegivel) {
   const notaTxt = citaNotaV3(lead) ? `nota ${fmtNota(lead.rating)} com ${lead.total_avaliacoes} avaliações` : null;
   // 06/12 (revisão da sombra): dor A sem agendamento (gráfica e vidraçaria receberam "levando também o agendamento").
   // 06/12 (ajustes finais): "concorrente" só na frase fixa, então a dor e as aberturas não usam a palavra.
-  const dor = { A: 'quem procura o serviço no Google compara os perfis e liga para outro antes de chegar até vocês',
+  // 09/12 (v3-ajuste-texto): a dor A gerava "pode ligar para outro antes de chegar até vocês"; agora é genérica.
+  const dor = { A: 'quem procura o serviço compara os perfis no Google antes de escolher',
     B: 'quem procura produtos no Google compara as opções antes de chamar no WhatsApp',
     C: 'quem decide onde comer olha o Google primeiro (cardápio, horário, pedido pelo WhatsApp)' }[d.versao];
   const exemploV3 = {
-    A: `{"assunto": "...", "corpo": "Olá! Quem procura oficina mecânica em Cidade Exemplo compara os perfis no Google antes de ligar. Vocês têm nota 4,6 com 31 avaliações, e isso já pesa a favor. Encontrei 3 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
-    B: `{"assunto": "...", "corpo": "Olá! Comparei o perfil da Exemplo Materiais no Google com outros 7 negócios de material de construção em Cidade Exemplo. Encontrei 2 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
+    A: `{"assunto": "...", "corpo": "Olá! Quem procura oficina mecânica em Cidade Exemplo compara os perfis no Google antes de escolher. A Exemplo Mecânica tem nota 4,6 com 31 avaliações. Encontrei 3 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
+    B: `{"assunto": "...", "corpo": "Olá! Comparei o perfil da Exemplo Materiais no Google com outros 7 negócios de material de construção em Cidade Exemplo. Vocês têm nota 4,4 com 23 avaliações. Encontrei 2 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}`,
     C: `{"assunto": "...", "corpo": "Olá! Quem decide onde comer em Cidade Exemplo olha o cardápio e o horário no Google primeiro. A Exemplo Lanches tem nota 4,5 com 40 avaliações. Encontrei 3 pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?"}` }[d.versao];
-  const aberturas = ['pela busca que o cliente faz no Google', 'pelo que o cliente compara antes de escolher', 'pelo momento em que o cliente decide onde ir'];
-  let h = 0; for (const ch of String(lead.id || nomeV)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  // 09/12 (v3-ajuste-texto, checagem de 09/12): a IA escrevia "pode ligar para outro antes de chegar até vocês",
+  // "encontrei" duas vezes e "antes de ligar para a {EMPRESA}". Agora a frase 1 é a comparação (como no texto fixo) ou um
+  // contexto curto e genérico SEM o nome da empresa; o nome entra na frase da nota ou em "Analisei o perfil da … no Google.".
+  const comp = !!(d.busca && d.compat && d.outros >= 1);
+  const modeloContexto = d.busca && ({ A: `Quem procura ${d.busca} em ${lead.cidade} compara os perfis no Google antes de escolher.`,
+    B: `Quem busca ${d.busca} em ${lead.cidade} compara as opções no Google antes de chamar no WhatsApp.`,
+    C: `Quem decide onde comer em ${lead.cidade} olha o cardápio e o horário no Google primeiro.` }[d.versao]);
+  let frase12;
+  if (!d.busca) {
+    frase12 = `1. "Olá!" e a frase "Analisei o perfil da ${nomeV} no Google." (pode trocar "da" por "do" se soar melhor). Só isso nesta frase:
+   NÃO diga qual é o ramo, NÃO use "uma opção" nem descreva o negócio de forma vaga.
+2. ${notaTxt ? `UMA frase "Vocês têm ${notaTxt}." (sem elogio).` : 'PULE esta frase: NÃO cite nota, estrelas nem número de avaliações.'}`;
+  } else if (comp) {
+    frase12 = `1. "Olá!" e a frase "Comparei o perfil da ${nomeV} no Google com outros ${d.outros} negócios de ${d.categoria} em ${lead.cidade}." (pode trocar "da" por "do").
+   Esses ${d.outros} são da NOSSA base: nunca diga que aparecem na busca, que estão ao lado nem que são todos os da cidade.
+2. ${notaTxt ? `UMA frase "Vocês têm ${notaTxt}." (sem elogio).` : 'PULE esta frase: NÃO cite nota, estrelas nem número de avaliações.'}`;
+  } else {
+    frase12 = `1. "Olá!" e UMA frase curta e genérica de contexto (no máximo 16 palavras), SEM o nome da empresa. Dor deste tipo de negócio: ${dor}.
+   Modelo (pode variar levemente as palavras): "${modeloContexto}"
+   NÃO cite número de concorrentes nem "outros N negócios".
+2. ${notaTxt ? `UMA frase "A ${nomeV} tem ${notaTxt}." (sem elogio; pode trocar "A" por "O").` : `A frase "Analisei o perfil da ${nomeV} no Google." (pode trocar "da" por "do").`}`;
+  }
   const systemV3 = `Você escreve, em nome de ${pessoa} (dono da Novax), o PRIMEIRO e-mail para uma pequena empresa. Você age como um vendedor consultivo:
 abre com uma dor específica e real, conta que encontrou alguns pontos no perfil da empresa no Google e pede um "sim" pequeno (se pode mandar os pontos). Você NÃO vende nada neste e-mail.
 Responda SOMENTE com um objeto JSON válido — sem markdown, sem texto antes ou depois — exatamente neste formato:
@@ -62,17 +83,13 @@ ${regrasEmail}
 
 "corpo" (português do Brasil, voz do dono, 1ª pessoa, direto, sem jargão). 06/12: estrutura FIXA, um parágrafo, frases curtas
 (no máximo 18 palavras cada), uma ideia por frase, no máximo ${(V3.palavrasMax || 70) - 10} palavras:
-1. ${!d.busca ? `"Olá!" e a frase "Analisei o perfil da ${nomeV} no Google." (pode trocar "da" por "do" se soar melhor). Só isso nesta frase:
-   NÃO diga qual é o ramo, NÃO use "uma opção" nem descreva o negócio de forma vaga.` : `"Olá!" e UMA frase simples e completa de busca e contexto, começando ${aberturas[h % aberturas.length]}. Dor deste tipo de negócio: ${dor}.${d.versao === 'B' ? `
-   Modelo de frase: "Quem busca ${d.busca} em ${lead.cidade} compara as opções no Google antes de chamar no WhatsApp."` : ''}${d.compat && d.outros >= 1 ? `
-   Em vez disso, a frase 1 pode dizer que você comparou o perfil de ${nomeV} no Google com "outros ${d.outros} negócios de ${d.categoria} em ${lead.cidade}".
-   Esses ${d.outros} são da NOSSA base: nunca diga que aparecem na busca, que estão ao lado nem que são todos os da cidade.` : ''}`}${d.compat && d.outros >= 1 ? '' : `
-   NÃO cite número de concorrentes nem "outros N negócios".`}
-   A frase 1 NÃO usa a palavra "concorrente" (ela aparece uma única vez, na frase 3) e NÃO termina com oração no gerúndio (nada de ", podendo…", ", fazendo…").
-2. ${notaTxt ? `UMA frase de reconhecimento citando, exatamente, "${notaTxt}" (sem elogio exagerado).` : 'PULE esta frase: NÃO cite nota, estrelas nem número de avaliações.'}
+${frase12}
 3. A frase "Encontrei ${d.n} pontos que podem fazer o cliente escolher o concorrente." (mantenha "${d.n} pontos que podem fazer o cliente escolher o concorrente", com o número em algarismo). NÃO revele quais são os pontos.
 4. Termine com a pergunta única, exatamente: "Posso te mandar?"
 - Cite a empresa como "${nomeV}" e a cidade ${lead.cidade}. Uma única pergunta em todo o texto (a do final).
+- A palavra "Encontrei" aparece UMA única vez, na frase dos pontos. Para a nota, use "tem nota" (nunca "encontrei nota").
+- NUNCA escreva "ligar para outro", "chegar até vocês" nem use o nome da empresa como destino ("ligar para a ${nomeV}", "chegar à ${nomeV}").
+- A frase de contexto NÃO usa a palavra "concorrente" (ela aparece uma única vez, na frase dos pontos) e NÃO termina com oração no gerúndio (nada de ", podendo…").
 - NÃO use travessão (— ou –) para encadear ideias, nem as palavras "exatamente" e "diagnóstico".${d.versao === 'B' ? `
 - É uma LOJA: fale de produtos, catálogo e WhatsApp. NÃO fale de serviços, agendamento, consultas, reservas nem atendimento.` : `
 - NÃO fale de agendamento.`}

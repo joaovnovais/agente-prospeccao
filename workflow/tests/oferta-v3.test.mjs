@@ -122,6 +122,60 @@ const ruins2 = [
 ];
 for (const [t, re, nome] of ruins2) { const e = lib.checarCorpoV3(t, leadA, dA); ok(temErro(e, re), `recusa: ${nome}` + (temErro(e, re) ? '' : ' → ' + e.join('; '))); }
 ok(!lib.checarCorpoV3(bomA.replace('antes de ligar.', 'antes de ligar, quando precisa de conserto.'), leadA, dA).some((e) => /gerúndio/.test(e)), '"quando" não conta como gerúndio');
+
+// 09/12 (pacote v3-ajuste-texto): os 3 textos reais enviados em 08 e 09/12, com nome e cidade trocados por fictícios.
+console.log('Toque 1: frases cortadas (envios reais de 08 e 09/12)');
+{
+  const grupo = (outros, nota, aval) => ({ n: outros + 1, n_nota: outros + 1, soma_nota: (outros + 1) * nota, soma_aval: (outros + 1) * aval });
+  const auto1 = { id: 'R1', nome: 'Autoescola Pedra Clara', cidade: 'Vila Exemplo', estado: 'SC', nicho: 'autoescola', tipo_google: 'Autoescola',
+    tipos_google: ['driving_school'], rating: 5.0, total_avaliacoes: 81, telefone: '1' };
+  const d1 = lib.diagnosticoV3(auto1, grupo(7, 4.6, 200));
+  const auto2 = { ...auto1, id: 'R2', nome: 'Autoescola Rumo Certo', rating: 4.6, total_avaliacoes: 5 };
+  const d2 = lib.diagnosticoV3(auto2, grupo(10, 4.8, 60));
+  ok(d1.busca === 'autoescola' && d1.compat && d1.outros === 7 && d2.compat && d2.outros === 10, `diagnósticos dos casos reais (n=${d1.n}/${d2.n})`);
+  // Exemplo 1 (3 textos em 08/12): "pode ligar para outro antes de chegar até vocês".
+  const ex1 = `Olá! Quem procura autoescola em Vila Exemplo compara os perfis no Google e pode ligar para outro antes de chegar até vocês. A Autoescola Pedra Clara tem nota 5,0 com 81 avaliações. Encontrei ${d1.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+  const e1 = lib.checarCorpoV3(ex1, auto1, d1);
+  ok(temErro(e1, /chegar até vocês/), 'recusa: "antes de chegar até vocês"' + (temErro(e1, /chegar até vocês/) ? '' : ' → ' + e1.join('; ')));
+  ok(temErro(e1, /ligar para outro/), 'recusa: "ligar para outro"');
+  ok(temErro(lib.checarCorpoV3(ex1.replace(' e pode ligar para outro antes de chegar até vocês', ' antes de ligar para outro negócio'), auto1, d1), /ligar para outro/),
+    'recusa: "antes de ligar para outro negócio" (variação real de 08 e 09/12)');
+  ok(temErro(lib.checarCorpoV3(ex1.replace(' e pode ligar para outro antes de chegar até vocês', ' antes de chegar a você'), auto1, d1), /chegar até vocês/),
+    'recusa: "chegar a você"');
+  // Exemplo 2 (08/12): "Comparei … e encontrei nota 5,0 com 81 avaliações. Encontrei 2 pontos".
+  const ex2 = `Olá! Comparei a Autoescola Pedra Clara com outros 7 negócios de autoescola em Vila Exemplo e encontrei nota 5,0 com 81 avaliações. Encontrei ${d1.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+  const e2 = lib.checarCorpoV3(ex2, auto1, d1);
+  ok(temErro(e2, /"encontrei" 2 vezes/), 'recusa: "encontrei" duas vezes' + (temErro(e2, /"encontrei" 2 vezes/) ? '' : ' → ' + e2.join('; ')));
+  // Exemplo 3 (08/12): "compara os perfis no Google antes de ligar para a {EMPRESA}" (sentido invertido).
+  const ex3 = `Olá! Quem busca autoescola em Vila Exemplo compara os perfis no Google antes de ligar para a Autoescola Rumo Certo. Encontrei ${d2.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+  const e3 = lib.checarCorpoV3(ex3, auto2, d2);
+  ok(temErro(e3, /destino da ligação/), 'recusa: nome da empresa como destino da ligação' + (temErro(e3, /destino da ligação/) ? '' : ' → ' + e3.join('; ')));
+  ok(temErro(lib.checarCorpoV3(ex3.replace('antes de ligar para a Autoescola Rumo Certo', 'antes de chegar à Autoescola Rumo Certo'), auto2, d2), /destino da ligação/),
+    'recusa: "antes de chegar à {EMPRESA}" (exemplo 4 da 3ª sombra de 06/12)');
+  ok(temErro(lib.checarCorpoV3(ex3.replace('antes de ligar para a Autoescola Rumo Certo', 'antes de entrar em contato com a Rumo Certo'), { ...auto2, nome: 'Rumo Certo' }, d2), /destino da ligação/),
+    'recusa: "entrar em contato com a {EMPRESA}"');
+  // Os mesmos leads com a estrutura nova passam.
+  const bom1 = `Olá! Comparei o perfil da Autoescola Pedra Clara no Google com outros 7 negócios de autoescola em Vila Exemplo. Vocês têm nota 5,0 com 81 avaliações. Encontrei ${d1.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+  const eb1 = lib.checarCorpoV3(bom1, auto1, d1);
+  ok(!eb1.length, 'comparação + "Vocês têm nota" passa' + (eb1.length ? ' → ' + eb1.join('; ') : ''));
+  const bom3 = `Olá! Quem busca autoescola em Vila Exemplo compara os perfis no Google antes de escolher. Analisei o perfil da Autoescola Rumo Certo no Google. Encontrei ${d2.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;
+  const eb3 = lib.checarCorpoV3(bom3, auto2, d2);
+  ok(!eb3.length, 'contexto genérico sem o nome + "Analisei o perfil" passa' + (eb3.length ? ' → ' + eb3.join('; ') : ''));
+  ok(!lib.checarCorpoV3(bom3.replace('Analisei o perfil da', 'Comparei o perfil da').replace('no Google. Encontrei', 'no Google com outros 10 negócios de autoescola em Vila Exemplo. Encontrei'), auto2, d2).length,
+    '"Comparei o perfil da {EMPRESA}" não conta como destino');
+  ok(!lib.checarCorpoV3(bomA, leadA, dA).some((e) => /destino|encontrei|ligar para outro|chegar até/.test(e)), 'texto bom antigo continua sem os erros novos');
+  // Prompt: sem a dor antiga e com as regras novas.
+  const conc = { n: 11, n_nota: 11, soma_nota: 11 * 4.6, soma_aval: 11 * 200 };
+  const ped = rodar('b_pedido_ia.js', { input: [{ json: conc }], nodes: { 'Checar limite (lead)': [{ json: { lead: { ...auto1, fila: { modo: 'texto' } } } }], 'Buscar concorrência (lead)': [{ json: conc }] } });
+  const sys = ped[0].json.messages[0].content;
+  ok(!/liga para outro|chegar até vocês\./.test(sys.replace(/NUNCA escreva[^\n]*/, '')), 'prompt sem a dor "liga para outro antes de chegar até vocês"');
+  ok(/"Encontrei" aparece UMA única vez/.test(sys) && /NUNCA escreva "ligar para outro", "chegar até vocês"/.test(sys) && /destino/.test(sys), 'prompt com as regras de "encontrei", "ligar para outro" e destino');
+  ok(/Comparei o perfil da Autoescola Pedra Clara no Google com outros \d+ negócios/.test(sys), 'com comparação: frase 1 é a comparação');
+  const autoSem = { ...auto2, fila: { modo: 'texto' } };
+  const concPeq = { n: 1, n_nota: 1, soma_nota: 4.6, soma_aval: 5 }; // só o próprio lead: sem comparação
+  const sys2 = rodar('b_pedido_ia.js', { input: [{ json: concPeq }], nodes: { 'Checar limite (lead)': [{ json: { lead: { ...autoSem, telefone: null } } }], 'Buscar concorrência (lead)': [{ json: concPeq }] } })[0].json.messages[0].content;
+  ok(/SEM o nome da empresa/.test(sys2) && /Analisei o perfil da Autoescola Rumo Certo no Google\./.test(sys2), 'sem comparação: contexto genérico sem o nome e "Analisei o perfil" na frase 2');
+}
 const autoL = { ...auto, nome: 'Centro Exemplo Condutores' };
 const dAutoL = lib.diagnosticoV3(autoL, null);
 const bomAuto = `Olá! Analisei o perfil da Centro Exemplo Condutores no Google. Encontrei ${dAutoL.n} pontos que podem fazer o cliente escolher o concorrente. Posso te mandar?`;

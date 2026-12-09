@@ -750,6 +750,19 @@ function checarNumerosV3(texto, permitidos, lead = {}) {
 // Toque 1 v3 (regras do João, 05/12, item 1.4) + regras de sempre (acentos, fatos, elogios, ramo, loja sem serviço).
 // Última oração da frase começando por gerúndio (", podendo desistir…"). Exclui palavras em -ndo que não são gerúndio.
 const GERUNDIO_FIM_RE = /,\s*(?!(?:quando|segundo|mundo|fundo|lindo|redondo|profundo|oriundo)\b)[a-zà-ú]+(?:ando|endo|indo)\b[^,]*[.!?]$/i;
+// 09/12 (v3-ajuste-texto): o nome da empresa logo depois de um verbo de ligação/contato/chegada ("antes de ligar para a
+// {EMPRESA}", "antes de chegar à {EMPRESA}") inverte o sentido: a empresa vira o destino da ligação do cliente.
+// Compara sem acentos com o nome completo, o de exibição e o curto (nunca só a 1ª palavra: "procura autoescola" é ramo).
+const DESTINO_ANTES_RE = /\b(?:ligar|liga|ligam|ligue|liguem|chamar|chama|chamam|contatar|contata|contato com|falar com|fala com|chegar|chega|chegam|ir|vai|vao|visitar|visita)\s+(?:(?:para|pra|pro|com|ate|a|ao|na|no|o|da|do|pela|pelo)\s+){0,3}$/;
+function nomeComoDestino(frase, lead) {
+  const f = ` ${norm(frase)} `;
+  const nomes = [...new Set([lead.nome, nomeExibicao(lead.nome), nomeCurtoAssunto(lead)].filter(Boolean).map(norm))].filter((n) => n.length >= 3);
+  for (const n of nomes) {
+    let i = f.indexOf(` ${n} `);
+    while (i >= 0) { if (DESTINO_ANTES_RE.test(f.slice(0, i + 1).trim() + ' ')) return true; i = f.indexOf(` ${n} `, i + 1); }
+  }
+  return false;
+}
 function checarCorpoV3(corpo, lead, diag) {
   const erros = [];
   const c = String(corpo || '').trim();
@@ -774,6 +787,12 @@ function checarCorpoV3(corpo, lead, diag) {
   if (frases.some((f) => GERUNDIO_FIM_RE.test(f))) erros.push('com frase terminando em gerúndio solto ("…, podendo …")');
   if (/\buma op[cç][aã]o\b|\bum neg[oó]cio como\b|\bseu tipo de neg[oó]cio\b/i.test(c)) erros.push('descreve o negócio de forma vaga');
   if (!diag.busca && !/^Ol[áa]!\s*Analisei o perfil d[ao]\s/i.test(c)) erros.push('sem ramo para citar e não abre com "Analisei o perfil da … no Google."');
+  // 09/12 (pacote v3-ajuste-texto, checagem de 09/12): frases cortadas que a IA voltou a usar nos envios de 08 e 09/12.
+  if (/\bchegar\s+(?:at[ée]|a)\s+voc[eê]s?(?![a-zà-ú])/i.test(c)) erros.push('usa "antes de chegar até vocês"');
+  if (/\blig\w*\s+(?:para|pra|pro)\s+(?:o\s+|um\s+|uma\s+)?outr[oa]s?\b/i.test(c)) erros.push('usa "ligar para outro"');
+  const nEnc = (c.match(/\bencontrei\b/gi) || []).length;
+  if (nEnc > 1) erros.push(`usa "encontrei" ${nEnc} vezes (máximo 1, a da frase dos pontos)`);
+  if (frases.some((f) => nomeComoDestino(f, lead))) erros.push('cita o nome da empresa como destino da ligação/contato ("ligar para a …")');
   // Item 5: os outros N são da nossa base, não o resultado da busca.
   if (frases.some((f) => /\boutr[oa]s\s+\d+/.test(numerosV3(f)) && /busca|pesquis|procur|aparece|ao lado|resultado|encontrad/i.test(f))
       || /aparece\w*\s+(n[ae]ss?a|n[ae]st?a|na)\s+(busca|pesquisa)/i.test(c)) erros.push('trata os outros negócios da base como resultado da busca');
