@@ -213,6 +213,10 @@
     "sem_conectivos",
     "contato.sem_conectivos"
   ],
+  "variacoesDesligadas": [
+    "contato.completo",
+    "contato.sem_conectivos"
+  ],
   "reacherFalhasSeguidasMax": 3,
   "pausaEntreVerificacoesSeg": 3,
   "verifaliaIntervaloMs": 1000,

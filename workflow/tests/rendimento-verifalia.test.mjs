@@ -3,7 +3,9 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const R = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
-const CONFIG = JSON.parse(readFileSync(`${R}/config.json`, 'utf8'));
+const CONFIG_PROD = JSON.parse(readFileSync(`${R}/config.json`, 'utf8'));
+// 11/12: a mecânica do laço é testada com os 4 padrões ligados; o corte de "contato.*" em produção tem bloco próprio.
+const CONFIG = { ...CONFIG_PROD, variacoesDesligadas: [] };
 const LIB = readFileSync(`${R}/code/_lib.js`, 'utf8');
 const rodar = (file, { input = [], nodes = {}, staticData = {}, execId = '1', cfg = CONFIG } = {}) =>
   new Function('$input', '$', '$getWorkflowStaticData', '$execution', 'CONFIG', LIB + '\n' + readFileSync(`${R}/code/${file}`, 'utf8'))(
@@ -25,6 +27,17 @@ console.log('Ordem das variações');
     'ordem configurável; padrões fora da lista vêm no fim, sem perder nenhum');
   const sem = variantesEmail('Aurora Fictícia Pet', 'Vila Exemplo');
   ok(sem.length === 2 && new Set(sem).size === 2, 'nome sem conectivo: 2 variações, sem duplicar');
+}
+
+console.log('Padrões desligados em produção (11/12)');
+{
+  ok(JSON.stringify(CONFIG_PROD.variacoesDesligadas) === JSON.stringify(['contato.completo', 'contato.sem_conectivos']),
+    'config: contato.* desligados (13 de 222 confirmações de 01/11 a 10/12)');
+  const vs = libCom(CONFIG_PROD).variantesEmail('Casa da Aurora Fictícia', 'Vila Exemplo');
+  ok(JSON.stringify(vs) === JSON.stringify(['casadaauroraficticia@gmail.com', 'casaauroraficticia@gmail.com']),
+    'produção: só completo e sem conectivos (no máximo 2 créditos por lead)');
+  const um = libCom(CONFIG_PROD).variantesEmail('Aurora Fictícia Pet', 'Vila Exemplo');
+  ok(um.length === 1 && um[0] === 'aurorafictíciapet@gmail.com'.normalize('NFD').replace(/\p{M}/gu, ''), 'nome sem conectivo: 1 crédito por lead');
 }
 
 // Simula o laço do n8n para um lead: Variações do nome → [Reservar 1 → Variações reservadas → Verifalia → Resultado →

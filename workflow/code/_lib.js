@@ -270,7 +270,11 @@ function variantesEmail(nome, cidade = '') {
   const porPadrao = { completo: `${completo}@gmail.com`, 'contato.completo': `contato.${completo}@gmail.com` };
   if (semCon !== completo) Object.assign(porPadrao, { sem_conectivos: `${semCon}@gmail.com`, 'contato.sem_conectivos': `contato.${semCon}@gmail.com` });
   const ordem = CONFIG.ordemVariacoes || ['completo', 'contato.completo', 'sem_conectivos', 'contato.sem_conectivos'];
-  const out = [...ordem, ...Object.keys(porPadrao).filter((k) => !ordem.includes(k))].map((k) => porPadrao[k]).filter(Boolean);
+  // 11/12: padrões desligados (config.variacoesDesligadas) não gastam crédito da Verifalia (25/dia no plano grátis).
+  // De 01/11 a 10/12, só 13 de 222 confirmações foram "contato.*": o crédito rende mais testando o próximo lead.
+  const off = new Set(CONFIG.variacoesDesligadas || []);
+  const out = [...ordem, ...Object.keys(porPadrao).filter((k) => !ordem.includes(k))].filter((k) => !off.has(k))
+    .map((k) => porPadrao[k]).filter(Boolean);
   return [...new Set(out)].filter((e) => emailIdentificaEmpresa(e, nome, cidade));
 }
 // Gmail só aceita usuário de 6 a 30 caracteres: descarta candidatos impossíveis antes do verificador.
@@ -300,7 +304,10 @@ const CONECTIVOS_NOME = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 
 const nomeExibicao = (nome) => {
   const s = String(nome || '').trim();
   if (s !== s.toUpperCase() || !/\p{Lu}/u.test(s)) return s;
-  return s.toLowerCase().split(/\s+/).map((w, i) => (i && CONECTIVOS_NOME.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+  const ws = s.toLowerCase().split(/\s+/);
+  // 11/12: letra solta no fim é parte do nome ("AUTO ESCOLA CLASSE A" → "Classe A"), não conectivo.
+  return ws.map((w, i) => (i && CONECTIVOS_NOME.has(w) && !(i === ws.length - 1 && w.length === 1)
+    ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 };
 const nomeCabeNoAssunto = (lead) => norm(lead.nome).split(' ').filter(Boolean).length <= 4;
 // 21/10: palavra inteira em maiúsculas com 4+ letras ("BEAUTY") → "Beauty". Siglas curtas ("MS", "3D") ficam.
@@ -310,9 +317,12 @@ const normalizarCaixa = (s) => String(s).replace(/\p{L}+/gu, (w) => (w.length >=
 // fica com até 4 palavras sem terminar em conectivo ("de", "&"...) e normaliza a caixa. Só usa palavras do nome real.
 const nomeCurtoAssunto = (lead) => {
   const base = nomeExibicao(lead.nome).split(/\s+[-–—|\/]\s+|\s*[|(]\s*|\s*,\s*/)[0].trim() || nomeExibicao(lead.nome);
-  const ws = base.split(/\s+/).filter(Boolean).slice(0, 4);
+  const todas = base.split(/\s+/).filter(Boolean);
+  const ws = todas.slice(0, 4);
+  // 11/12: letra maiúscula solta que fecha o nome ("Auto Escola Classe A") fica; antes saía como conectivo "a".
+  const letraFinal = (w) => ws.length === todas.length && w === ws[ws.length - 1] && /^\p{Lu}$/u.test(w);
   // não termina em conectivo, símbolo ou título de pessoa ("Escritório de Advocacia Dra." → "Escritório de Advocacia")
-  while (ws.length > 1 && (CONECTIVOS_NOME.has(norm(ws[ws.length - 1])) || !norm(ws[ws.length - 1])
+  while (ws.length > 1 && ((CONECTIVOS_NOME.has(norm(ws[ws.length - 1])) && !letraFinal(ws[ws.length - 1])) || !norm(ws[ws.length - 1])
     || /^(dra?|sra?|prof|profa)$/.test(norm(ws[ws.length - 1])))) ws.pop();
   return normalizarCaixa(ws.join(' '));
 };
